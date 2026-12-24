@@ -1,0 +1,31 @@
+# Dependencies and build artifacts
+node_modules/
+target/
+bin/
+obj/
+publish/
+dist/
+__pycache__/
+*.pyc
+
+# Logs and local runtime data
+*.log
+logs/
+*.db
+*.sqlite
+*.sqlite3
+*.bak
+
+# Local tool state and editor noise
+.atl/
+.vs/
+.vscode/*
+!.vscode/extensions.json
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Environment files
+.env
+.env.*
+!.env.example

@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bookmark Scrub — Vista Completa</title>
+  <link rel="stylesheet" href="full.css" />
+</head>
+<body>
+
+  <!-- ===== HEADER ===== -->
+  <header id="app-header">
+    <div class="header-left">
+      <span class="logo">🧹</span>
+      <h1>Bookmark Scrub</h1>
+    </div>
+    <div class="header-actions">
+      <button id="btnScan" class="btn btn-primary">Escanear todo</button>
+      <button id="btnCancel" class="btn btn-secondary" style="display:none">Cancelar</button>
+    </div>
+  </header>
+
+  <!-- ===== STATS BAR ===== -->
+  <section id="stats-bar">
+    <div class="stat">
+      <span class="stat-value" id="statTotal">—</span>
+      <span class="stat-label">Total</span>
+    </div>
+    <div class="stat">
+      <span class="stat-value" id="statChecked">—</span>
+      <span class="stat-label">Verificados</span>
+    </div>
+    <div class="stat stat-problem">
+      <span class="stat-value" id="statDead">—</span>
+      <span class="stat-label">Caídos</span>
+    </div>
+    <div class="stat stat-problem">
+      <span class="stat-value" id="statErrors">—</span>
+      <span class="stat-label">Errores</span>
+    </div>
+    <div class="stat stat-problem">
+      <span class="stat-value" id="statRedirects">—</span>
+      <span class="stat-label">Redirecciones</span>
+    </div>
+    <div class="stat stat-dupes">
+      <span class="stat-value" id="statDupes">—</span>
+      <span class="stat-label">Duplicados</span>
+    </div>
+  </section>
+
+  <!-- ===== PROGRESS BAR ===== -->
+  <div id="progress-container" style="display:none">
+    <div class="progress-bar">
+      <div id="progressFill" class="progress-fill"></div>
+    </div>
+    <span id="progressLabel" class="progress-label">Iniciando...</span>
+  </div>
+
+  <!-- ===== TABS ===== -->
+  <nav id="tab-bar">
+    <button class="tab active" data-tab="problems" id="tabProblems">
+      Problemas <span id="badgeProblems" class="badge">0</span>
+    </button>
+    <button class="tab" data-tab="duplicates" id="tabDuplicates">
+      Duplicados <span id="badgeDuplicates" class="badge">0</span>
+    </button>
+    <button class="tab" data-tab="all" id="tabAll">
+      Todos
+    </button>
+  </nav>
+
+  <!-- ===== MAIN CONTENT ===== -->
+  <main id="main-content">
+
+    <!-- Estado vacío / antes del scan -->
+    <div id="empty-state" class="empty-state">
+      <div class="empty-icon">🧹</div>
+      <h2>Analicemos tus marcadores</h2>
+      <p>Escané cada link para saber cuáles siguen vivos, cuáles están caídos, redirigen o tienen errores.</p>
+      <p class="empty-hint">Con ~1700 marcadores puede tomar unos minutos. Paciencia 🙌</p>
+      <button id="btnScanEmpty" class="btn btn-primary btn-large">
+        Comenzar escaneo
+      </button>
+    </div>
+
+    <!-- Loading state -->
+    <div id="loading-state" class="empty-state" style="display:none">
+      <div class="spinner"></div>
+      <h2>Cargando marcadores...</h2>
+    </div>
+
+    <!-- ===== TAB: PROBLEMS (default) ===== -->
+    <div id="tabContent-problems" class="tab-content active">
+
+      <details class="result-section" id="section-dead" open>
+        <summary class="section-header">
+          <span class="section-icon">💀</span>
+          <span class="section-title">Caídos</span>
+          <span class="section-count" id="count-dead">0</span>
+          <span class="section-toggle">▼</span>
+        </summary>
+        <div class="section-actions">
+          <label class="select-all-label">
+            <input type="checkbox" class="select-all" data-section="dead" />
+            Seleccionar todos
+          </label>
+        </div>
+        <div id="list-dead" class="bookmark-list"></div>
+      </details>
+
+      <details class="result-section" id="section-errors" open>
+        <summary class="section-header">
+          <span class="section-icon">⚠️</span>
+          <span class="section-title">Errores de servidor</span>
+          <span class="section-count" id="count-errors">0</span>
+          <span class="section-toggle">▼</span>
+        </summary>
+        <div class="section-actions">
+          <label class="select-all-label">
+            <input type="checkbox" class="select-all" data-section="errors" />
+            Seleccionar todos
+          </label>
+        </div>
+        <div id="list-errors" class="bookmark-list"></div>
+      </details>
+
+      <details class="result-section" id="section-redirects">
+        <summary class="section-header">
+          <span class="section-icon">🔀</span>
+          <span class="section-title">Redirecciones</span>
+          <span class="section-count" id="count-redirects">0</span>
+          <span class="section-toggle">▶</span>
+        </summary>
+        <div class="section-actions">
+          <label class="select-all-label">
+            <input type="checkbox" class="select-all" data-section="redirects" />
+            Seleccionar todas
+          </label>
+        </div>
+        <div id="list-redirects" class="bookmark-list"></div>
+      </details>
+
+      <details class="result-section" id="section-auth">
+        <summary class="section-header">
+          <span class="section-icon">🔒</span>
+          <span class="section-title">Acceso restringido</span>
+          <span class="section-count" id="count-auth">0</span>
+          <span class="section-toggle">▶</span>
+        </summary>
+        <div class="section-actions">
+          <label class="select-all-label">
+            <input type="checkbox" class="select-all" data-section="auth" />
+            Seleccionar todos
+          </label>
+        </div>
+        <div id="list-auth" class="bookmark-list"></div>
+      </details>
+
+      <details class="result-section" id="section-ok">
+        <summary class="section-header">
+          <span class="section-icon">✅</span>
+          <span class="section-title">Funcionan</span>
+          <span class="section-count" id="count-ok">0</span>
+          <span class="section-toggle">▶</span>
+        </summary>
+        <div class="bookmark-list" id="list-ok"></div>
+      </details>
+    </div>
+
+    <!-- ===== TAB: DUPLICATES ===== -->
+    <div id="tabContent-duplicates" class="tab-content">
+      <div class="duplicates-toolbar" id="dupesToolbar" style="display:none">
+        <label class="select-all-label">
+          <input type="checkbox" id="selectAllDupes" />
+          Seleccionar todos los duplicados
+        </label>
+        <button id="btnCleanDupes" class="btn btn-danger btn-sm">
+          🗑 Limpiar seleccionados
+        </button>
+      </div>
+      <div id="duplicates-content">
+        <div class="empty-state" id="duplicates-empty">
+          <p>Aún no se detectaron duplicados. Escaneá primero.</p>
+        </div>
+        <div id="duplicates-list"></div>
+      </div>
+    </div>
+
+    <!-- ===== TAB: ALL ===== -->
+    <div id="tabContent-all" class="tab-content">
+      <div id="all-content">
+        <div class="empty-state" id="all-empty">
+          <p>Escaneá primero para ver todos los marcadores.</p>
+        </div>
+        <div id="all-list"></div>
+      </div>
+    </div>
+
+  </main>
+
+  <!-- ===== BOTTOM ACTION BAR ===== -->
+  <footer id="action-bar" style="display:none">
+    <div class="action-info">
+      <span id="selectedCount">0</span> seleccionados
+    </div>
+    <div class="action-buttons">
+      <button id="btnSelectDead" class="btn btn-sm">Seleccionar caídos</button>
+      <button id="btnSelectErrors" class="btn btn-sm">Seleccionar errores</button>
+      <button id="btnSelectRedirects" class="btn btn-sm">Seleccionar redirecciones</button>
+      <button id="btnSelectDupes" class="btn btn-sm">Seleccionar duplicados</button>
+      <button id="btnDeselectAll" class="btn btn-sm">Deseleccionar todo</button>
+      <button id="btnClean" class="btn btn-danger">
+        🗑 Limpiar seleccionados
+      </button>
+    </div>
+  </footer>
+
+  <!-- ===== OVERLAY CONFIRMATION ===== -->
+  <div id="confirmOverlay" class="overlay" style="display:none">
+    <div class="overlay-content">
+      <h3>🗑 ¿Eliminar marcadores?</h3>
+      <p id="confirmText">Se eliminarán permanentemente.</p>
+      <div class="overlay-actions">
+        <button id="confirmCancel" class="btn btn-secondary">Cancelar</button>
+        <button id="confirmOk" class="btn btn-danger">Eliminar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast notification -->
+  <div id="toast" class="toast" style="display:none"></div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

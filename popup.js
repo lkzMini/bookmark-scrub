@@ -1,0 +1,809 @@
+// ============================================================
+// Bookmark Scrub — Popup UI
+// ============================================================
+// Maneja toda la interfaz del popup y se comunica con
+// el service worker via chrome.runtime.sendMessage
+// ============================================================
+
+// ---- Estado local ----
+const state = {
+  totalBookmarks: 0,
+  results: [],           // Todos los resultados del scan
+  duplicates: [],        // Grupos de duplicados
+  selectedIds: new Set(),
+  scanRunning: false,
+  scanCompleted: false,
+  currentTab: 'problems',
+};
+
+// ---- Mapeo de tipos a secciones ----
+const TYPE_SECTIONS = {
+  dns_failure: 'dead',
+  not_found: 'dead',
+  gone: 'dead',
+  connection_refused: 'dead',
+  invalid_url: 'dead',
+  timeout: 'errors',
+  server_error: 'errors',
+  ssl_error: 'errors',
+  connection_reset: 'errors',
+  network_error: 'errors',
+  unknown_error: 'errors',
+  redirected: 'redirects',
+  auth_required: 'auth',
+  forbidden: 'auth',
+  rate_limited: 'errors',
+  ok: 'ok',
+  skipped: 'ok',
+  unknown: 'errors',
+  no_internet: 'errors',
+};
+
+const TYPE_ORDER = ['dead', 'errors', 'redirects', 'auth', 'ok'];
+const TYPE_LABELS = {
+  dead: 'Caídos',
+  errors: 'Errores de servidor',
+  redirects: 'Redirecciones',
+  auth: 'Acceso restringido',
+  ok: 'Funcionan',
+};
+const TYPE_ICONS = {
+  dead: '💀',
+  errors: '⚠️',
+  redirects: '🔀',
+  auth: '🔒',
+  ok: '✅',
+};
+
+// ---- DOM refs ----
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => document.querySelectorAll(s);
+
+const dom = {
+  btnScan: $('#btnScan'),
+  btnScanEmpty: $('#btnScanEmpty'),
+  btnCancel: $('#btnCancel'),
+  statTotal: $('#statTotal'),
+  statChecked: $('#statChecked'),
+  statDead: $('#statDead'),
+  statErrors: $('#statErrors'),
+  statRedirects: $('#statRedirects'),
+  statDupes: $('#statDupes'),
+  progressContainer: $('#progress-container'),
+  progressFill: $('#progressFill'),
+  progressLabel: $('#progressLabel'),
+  emptyState: $('#empty-state'),
+  loadingState: $('#loading-state'),
+  actionBar: $('#action-bar'),
+  selectedCount: $('#selectedCount'),
+  btnClean: $('#btnClean'),
+  confirmOverlay: $('#confirmOverlay'),
+  confirmText: $('#confirmText'),
+  confirmOk: $('#confirmOk'),
+  confirmCancel: $('#confirmCancel'),
+  toast: $('#toast'),
+
+  // Tabs
+  tabProblems: $('#tabProblems'),
+  tabDuplicates: $('#tabDuplicates'),
+  tabAll: $('#tabAll'),
+  badgeProblems: $('#badgeProblems'),
+  badgeDuplicates: $('#badgeDuplicates'),
+
+  // Sections
+  countDead: $('#count-dead'),
+  countErrors: $('#count-errors'),
+  countRedirects: $('#count-redirects'),
+  countAuth: $('#count-auth'),
+  countOk: $('#count-ok'),
+  listDead: $('#list-dead'),
+  listErrors: $('#list-errors'),
+  listRedirects: $('#list-redirects'),
+  listAuth: $('#list-auth'),
+  listOk: $('#list-ok'),
+
+  // Duplicates
+  duplicatesEmpty: $('#duplicates-empty'),
+  duplicatesList: $('#duplicates-list'),
+  dupesToolbar: $('#dupesToolbar'),
+  selectAllDupes: $('#selectAllDupes'),
+  btnCleanDupes: $('#btnCleanDupes'),
+
+  // All
+  allEmpty: $('#all-empty'),
+  allList: $('#all-list'),
+};
+
+// ---- Inicialización ----
+document.addEventListener('DOMContentLoaded', init);
+
+async function init() {
+  bindEvents();
+  await loadCachedResults();
+}
+
+// ---- Sincronización al recuperar foco ----
+// Cuando el popup pierde foco, Chrome pausa el JS.
+// Al recuperarlo, preguntamos al service worker
+// el progreso actual para no mostrar datos stale.
+window.addEventListener('focus', syncWithBackground);
+
+// También un timer de respaldo por si el focus event
+// no se dispara correctamente en algunas versiones.
+let pollTimer = null;
+
+async function syncWithBackground() {
+  const progress = await chrome.runtime.sendMessage({ action: 'getScanProgress' });
+  if (!progress) return;
+
+  if (progress.running && !state.scanRunning) {
+    // El scan arrancó mientras no mirábamos
+    state.scanRunning = true;
+    state.scanCompleted = false;
+    dom.btnScan.style.display = 'none';
+    dom.btnCancel.style.display = 'inline-flex';
+    dom.progressContainer.style.display = 'flex';
+    dom.emptyState.style.display = 'none';
+    dom.loadingState.style.display = 'none';
+    dom.actionBar.style.display = 'flex';
+  }
+
+  if (progress.completed && !state.scanCompleted) {
+    // El scan terminó mientras no mirábamos
+    state.results = progress.results || [];
+    state.scanRunning = false;
+    state.scanCompleted = true;
+
+    dom.progressFill.style.width = '100%';
+    dom.progressLabel.textContent = `Completado: ${progress.checked.toLocaleString()} verificados`;
+    dom.btnScan.textContent = 'Volver a escanear';
+    dom.btnScan.style.display = 'inline-flex';
+    dom.btnCancel.style.display = 'none';
+
+    const dupeResp = await chrome.runtime.sendMessage({ action: 'getDuplicates' });
+    if (dupeResp.success) state.duplicates = dupeResp.duplicates || [];
+
+    renderStats();
+    renderResults();
+    renderDuplicates();
+    renderAllBookmarks();
+    return;
+  }
+
+  if (progress.running && progress.results && progress.results.length > state.results.length) {
+    // Hay más resultados de los que tenemos — actualizar
+    state.results = progress.results;
+    const pct = progress.total > 0 ? Math.round((progress.checked / progress.total) * 100) : 0;
+    dom.progressFill.style.width = `${pct}%`;
+    dom.progressLabel.textContent = `${progress.checked.toLocaleString()} / ${progress.total.toLocaleString()} (${pct}%)`;
+    dom.statChecked.textContent = progress.checked.toLocaleString();
+    renderStats();
+  }
+}
+
+// Timer de respaldo mientras el scan corre:
+// actualiza cada 3s por si los mensajes push se pierden.
+function startPollTimer() {
+  stopPollTimer();
+  pollTimer = setInterval(syncWithBackground, 3000);
+}
+
+function stopPollTimer() {
+  if (pollTimer) {
+    clearInterval(pollTimer);
+    pollTimer = null;
+  }
+}
+
+// ---- Event bindings ----
+function bindEvents() {
+  // Scan buttons
+  dom.btnScan.addEventListener('click', startScan);
+  dom.btnScanEmpty.addEventListener('click', startScan);
+  dom.btnCancel.addEventListener('click', cancelScan);
+
+  // Open full tab (solo en popup, no en full.html)
+  const openTabBtn = $('#btnOpenTab');
+  if (openTabBtn) {
+    openTabBtn.addEventListener('click', () => {
+      chrome.tabs.create({ url: chrome.runtime.getURL('full.html') });
+    });
+  }
+
+  // Tab switching
+  document.querySelectorAll('.tab').forEach((tab) => {
+    tab.addEventListener('click', () => switchTab(tab.dataset.tab));
+  });
+
+  // Smart select buttons
+  $('#btnSelectDead').addEventListener('click', () => smartSelect('dead'));
+  $('#btnSelectErrors').addEventListener('click', () => smartSelect('errors'));
+  $('#btnSelectRedirects').addEventListener('click', () => smartSelect('redirects'));
+  $('#btnSelectDupes').addEventListener('click', selectAllDupes);
+  $('#btnDeselectAll').addEventListener('click', deselectAll);
+
+  // Clean
+  dom.btnClean.addEventListener('click', confirmClean);
+
+  // Overlay
+  dom.confirmCancel.addEventListener('click', () => hideOverlay());
+  dom.confirmOk.addEventListener('click', executeClean);
+
+  // Select all duplicates top checkbox
+  if (dom.selectAllDupes) {
+    dom.selectAllDupes.addEventListener('change', (e) => {
+      document.querySelectorAll('.dupe-check').forEach((cb) => {
+        cb.checked = e.target.checked;
+      });
+      updateSelection();
+    });
+  }
+
+  // Clean duplicates button
+  if (dom.btnCleanDupes) {
+    dom.btnCleanDupes.addEventListener('click', confirmClean);
+  }
+
+  // Delegated events for dynamic content
+  document.addEventListener('change', (e) => {
+    // Select-all per section
+    if (e.target.classList.contains('select-all')) {
+      const section = e.target.dataset.section;
+      toggleSelectAll(section, e.target.checked);
+    }
+
+    // Individual bookmark checkbox
+    if (e.target.classList.contains('bookmark-check')) {
+      updateSelection();
+    }
+
+    // Duplicate item checkbox
+    if (e.target.classList.contains('dupe-check')) {
+      // Uncheck the "select all" master if any dupe is unchecked
+      if (dom.selectAllDupes && !e.target.checked) {
+        dom.selectAllDupes.checked = false;
+      }
+      updateSelection();
+    }
+  });
+}
+
+// ---- Cargar resultados cacheados ----
+async function loadCachedResults() {
+  dom.loadingState.style.display = 'flex';
+
+  try {
+    const resp = await chrome.runtime.sendMessage({ action: 'getStats' });
+    if (resp.success) {
+      state.totalBookmarks = resp.total;
+      dom.statTotal.textContent = resp.total.toLocaleString();
+    }
+
+    const progress = await chrome.runtime.sendMessage({ action: 'getScanProgress' });
+
+    if (progress.completed && progress.results.length > 0) {
+      state.results = progress.results || [];
+      state.scanCompleted = true;
+
+      // Cargar duplicados
+      const dupeResp = await chrome.runtime.sendMessage({ action: 'getDuplicates' });
+      if (dupeResp.success) {
+        state.duplicates = dupeResp.duplicates || [];
+      }
+
+      renderResults();
+      renderDuplicates();
+      renderAllBookmarks();
+
+      dom.btnScan.textContent = 'Volver a escanear';
+      dom.loadingState.style.display = 'none';
+      return;
+    }
+
+    if (progress.running) {
+      state.scanRunning = true;
+      state.results = progress.results || [];
+
+      dom.btnScan.style.display = 'none';
+      dom.btnCancel.style.display = 'inline-flex';
+      dom.progressContainer.style.display = 'flex';
+      dom.emptyState.style.display = 'none';
+      dom.loadingState.style.display = 'none';
+      dom.actionBar.style.display = 'flex';
+
+      // Si ya hay resultados parciales, mostrarlos
+      if (state.results.length > 0) {
+        const pct = progress.total > 0
+          ? Math.round((progress.checked / progress.total) * 100) : 0;
+        dom.progressFill.style.width = `${pct}%`;
+        dom.progressLabel.textContent =
+          `${progress.checked.toLocaleString()} / ${progress.total.toLocaleString()} (${pct}%)`;
+        dom.statChecked.textContent = progress.checked.toLocaleString();
+        renderStats();
+        renderResults();
+        renderAllBookmarks();
+      }
+
+      startPollTimer();
+      return;
+    }
+
+    // Sin datos previos — mostrar empty state
+    dom.loadingState.style.display = 'none';
+    dom.emptyState.style.display = 'flex';
+
+  } catch (err) {
+    console.error('Error al cargar datos:', err);
+    dom.loadingState.style.display = 'none';
+    dom.emptyState.style.display = 'flex';
+  }
+}
+
+// ---- Escaneo ----
+async function startScan() {
+  dom.emptyState.style.display = 'none';
+  dom.loadingState.style.display = 'none';
+  dom.btnScan.style.display = 'none';
+  dom.btnCancel.style.display = 'inline-flex';
+  dom.progressContainer.style.display = 'flex';
+  dom.actionBar.style.display = 'flex';
+
+  state.results = [];
+  state.selectedIds = new Set();
+  state.scanRunning = true;
+  state.scanCompleted = false;
+
+  dom.progressFill.style.width = '0%';
+  dom.progressLabel.textContent = 'Iniciando escaneo...';
+
+  // Limpiar lists
+  clearLists();
+
+  const resp = await chrome.runtime.sendMessage({ action: 'startScan' });
+
+  if (!resp.success) {
+    showToast(resp.error || 'Error al iniciar el escaneo', 'error');
+    resetUI();
+    return;
+  }
+
+  dom.statTotal.textContent = resp.total.toLocaleString();
+  state.totalBookmarks = resp.total;
+
+  startPollTimer();
+}
+
+async function cancelScan() {
+  await chrome.runtime.sendMessage({ action: 'cancelScan' });
+  state.scanRunning = false;
+  stopPollTimer();
+  showToast('Escaneo cancelado', '');
+  resetUI();
+}
+
+// ---- Recepción de progreso (desde service worker) ----
+chrome.runtime.onMessage.addListener((msg) => {
+  switch (msg.action) {
+    case 'scanProgress':
+      handleProgress(msg);
+      break;
+    case 'scanComplete':
+      handleComplete(msg);
+      break;
+  }
+});
+
+function handleProgress(msg) {
+  const pct = msg.total > 0 ? Math.round((msg.checked / msg.total) * 100) : 0;
+  dom.progressFill.style.width = `${pct}%`;
+  dom.progressLabel.textContent = `${msg.checked.toLocaleString()} / ${msg.total.toLocaleString()} (${pct}%)`;
+
+  dom.statChecked.textContent = msg.checked.toLocaleString();
+
+  if (msg.results && msg.results.length > 0) {
+    state.results = msg.results;
+    renderStats();
+  }
+}
+
+async function handleComplete(msg) {
+  state.scanRunning = false;
+  state.scanCompleted = true;
+  state.results = msg.results || [];
+
+  dom.progressFill.style.width = '100%';
+  dom.progressLabel.textContent = `Completado: ${msg.checked.toLocaleString()} verificados`;
+
+  dom.btnScan.textContent = 'Volver a escanear';
+  dom.btnScan.style.display = 'inline-flex';
+  dom.btnCancel.style.display = 'none';
+
+  stopPollTimer();
+
+  // Cargar duplicados
+  const dupeResp = await chrome.runtime.sendMessage({ action: 'getDuplicates' });
+  if (dupeResp.success) {
+    state.duplicates = dupeResp.duplicates || [];
+  }
+
+  renderStats();
+  renderResults();
+  renderDuplicates();
+  renderAllBookmarks();
+
+  const problemCount = state.results.filter(
+    (r) => r.severity >= 2
+  ).length;
+
+  if (problemCount > 0) {
+    showToast(
+      `✨ Escaneo completo. ${problemCount} marcadores con problemas encontrados.`,
+      'success'
+    );
+  } else {
+    showToast('✅ Escaneo completo. Sin problemas graves.', 'success');
+  }
+}
+
+// ---- Render: Stats ----
+function renderStats() {
+  const byType = groupByType(state.results);
+  dom.statChecked.textContent = state.results.length.toLocaleString();
+  dom.statDead.textContent = (byType.dead || []).length.toLocaleString();
+  dom.statErrors.textContent = (byType.errors || []).length.toLocaleString();
+  dom.statRedirects.textContent = (byType.redirects || []).length.toLocaleString();
+  dom.statDupes.textContent = state.duplicates.length.toLocaleString();
+
+  dom.badgeProblems.textContent = state.results.filter(r => r.severity >= 1).length;
+  dom.badgeDuplicates.textContent = state.duplicates.length;
+}
+
+// ---- Render: Results por categoría ----
+function renderResults() {
+  const byType = groupByType(state.results);
+
+  for (const type of TYPE_ORDER) {
+    const items = byType[type] || [];
+    const countEl = dom[`count${type.charAt(0).toUpperCase() + type.slice(1)}`];
+    if (countEl) countEl.textContent = items.length;
+
+    const listEl = dom[`list${type.charAt(0).toUpperCase() + type.slice(1)}`];
+    if (!listEl) continue;
+
+    listEl.innerHTML = '';
+    if (items.length === 0) {
+      listEl.innerHTML = '<div class="bookmark-item" style="color:var(--text-muted);font-size:12px;padding:8px 16px">Ninguno</div>';
+      continue;
+    }
+
+    for (const item of items) {
+      const el = createBookmarkItem(item);
+      listEl.appendChild(el);
+    }
+  }
+
+  // Update stat counts again
+  renderStats();
+}
+
+function groupByType(results) {
+  const groups = {};
+  for (const r of results) {
+    const section = TYPE_SECTIONS[r.type] || 'errors';
+    if (!groups[section]) groups[section] = [];
+    groups[section].push(r);
+  }
+  return groups;
+}
+
+// ---- Bookmark item DOM ----
+function createBookmarkItem(item) {
+  const div = document.createElement('div');
+  div.className = 'bookmark-item';
+
+  // Checkbox
+  const cb = document.createElement('input');
+  cb.type = 'checkbox';
+  cb.className = 'bookmark-check';
+  cb.value = item.bookmarkId;
+  if (state.selectedIds.has(item.bookmarkId)) cb.checked = true;
+  cb.addEventListener('change', () => updateSelection());
+  div.appendChild(cb);
+
+  // Info
+  const info = document.createElement('div');
+  info.className = 'bookmark-info';
+
+  const title = document.createElement('div');
+  title.className = 'bookmark-title';
+  title.textContent = item.title || '(sin título)';
+  info.appendChild(title);
+
+  if (item.path && item.path.length > 0) {
+    const path = document.createElement('div');
+    path.className = 'bookmark-path';
+    path.textContent = item.path.join(' › ');
+    info.appendChild(path);
+  }
+
+  const url = document.createElement('div');
+  url.className = 'bookmark-url';
+  url.textContent = item.url;
+  info.appendChild(url);
+
+  if (item.newUrl) {
+    const newUrl = document.createElement('div');
+    newUrl.className = 'redirect-new-url';
+    newUrl.textContent = `→ ${item.newUrl}`;
+    info.appendChild(newUrl);
+  }
+
+  div.appendChild(info);
+
+  // Status badge
+  const badge = document.createElement('span');
+  badge.className = `bookmark-status status-${getStatusClass(item)}`;
+  badge.textContent = `${item.icon || ''} ${item.label || ''}`;
+  div.appendChild(badge);
+
+  return div;
+}
+
+function getStatusClass(item) {
+  const section = TYPE_SECTIONS[item.type] || '';
+  if (section === 'dead') return 'dead';
+  if (section === 'errors') return 'error';
+  if (section === 'redirects') return 'redirect';
+  if (section === 'auth') return 'auth';
+  if (section === 'ok') return 'ok';
+  return 'default';
+}
+
+// ---- Render: Duplicates ----
+function renderDuplicates() {
+  dom.duplicatesList.innerHTML = '';
+
+  if (!state.duplicates || state.duplicates.length === 0) {
+    dom.duplicatesEmpty.style.display = 'flex';
+    if (dom.dupesToolbar) dom.dupesToolbar.style.display = 'none';
+    return;
+  }
+
+  dom.duplicatesEmpty.style.display = 'none';
+  if (dom.dupesToolbar) dom.dupesToolbar.style.display = 'flex';
+
+  for (const group of state.duplicates) {
+    const groupEl = document.createElement('div');
+    groupEl.className = 'duplicate-group';
+
+    // Header
+    const header = document.createElement('div');
+    header.className = 'duplicate-header';
+    header.innerHTML = `
+      <span class="dup-count">${group.count} copias</span>
+      <span class="dup-url">${group.normalizedUrl}</span>
+    `;
+    groupEl.appendChild(header);
+
+    // Items
+    const items = document.createElement('div');
+    items.className = 'duplicate-items';
+
+    // Sort by dateAdded (oldest first = keep)
+    const sorted = [...group.bookmarks].sort(
+      (a, b) => (a.dateAdded || 0) - (b.dateAdded || 0)
+    );
+
+    sorted.forEach((bm, idx) => {
+      const item = document.createElement('div');
+      item.className = 'duplicate-item';
+
+      if (idx === 0) {
+        // Keep this one
+        const badge = document.createElement('span');
+        badge.className = 'keep-badge';
+        badge.textContent = '✓ Conservar';
+        item.appendChild(badge);
+      } else {
+        // Mark for deletion
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.className = 'dupe-check';
+        cb.dataset.keepId = sorted[0].id;
+        cb.dataset.removeId = bm.id;
+        cb.checked = true;
+        item.appendChild(cb);
+      }
+
+      const title = document.createElement('span');
+      title.className = 'dup-title';
+      title.textContent = bm.title || '(sin título)';
+      item.appendChild(title);
+
+      const folder = document.createElement('span');
+      folder.className = 'dup-folder';
+      folder.textContent = bm.path ? bm.path[bm.path.length - 1] || 'raíz' : 'raíz';
+      item.appendChild(folder);
+
+      items.appendChild(item);
+    });
+
+    groupEl.appendChild(items);
+    dom.duplicatesList.appendChild(groupEl);
+  }
+}
+
+// ---- Render: All bookmarks sorted by severity ----
+function renderAllBookmarks() {
+  dom.allList.innerHTML = '';
+
+  if (!state.results || state.results.length === 0) {
+    dom.allEmpty.style.display = 'flex';
+    return;
+  }
+
+  dom.allEmpty.style.display = 'none';
+
+  // Sort: severity descending (worst first), then alphabetically
+  const sorted = [...state.results].sort((a, b) => {
+    if (b.severity !== a.severity) return b.severity - a.severity;
+    return (a.title || '').localeCompare(b.title || '');
+  });
+
+  for (const item of sorted) {
+    const el = createBookmarkItem(item);
+    dom.allList.appendChild(el);
+  }
+}
+
+// ---- Selección ----
+function updateSelection() {
+  state.selectedIds = new Set();
+
+  document.querySelectorAll('.bookmark-check:checked').forEach((cb) => {
+    state.selectedIds.add(cb.value);
+  });
+
+  document.querySelectorAll('.dupe-check:checked').forEach((cb) => {
+    state.selectedIds.add(cb.dataset.removeId);
+  });
+
+  dom.selectedCount.textContent = state.selectedIds.size.toLocaleString();
+  dom.btnClean.disabled = state.selectedIds.size === 0;
+}
+
+function toggleSelectAll(section, checked) {
+  const listEl = dom[`list${section.charAt(0).toUpperCase() + section.slice(1)}`];
+  if (!listEl) return;
+  listEl.querySelectorAll('.bookmark-check').forEach((cb) => {
+    cb.checked = checked;
+  });
+  updateSelection();
+}
+
+function smartSelect(section) {
+  const listEl = dom[`list${section.charAt(0).toUpperCase() + section.slice(1)}`];
+  if (!listEl) return;
+  listEl.querySelectorAll('.bookmark-check').forEach((cb) => {
+    cb.checked = true;
+  });
+  updateSelection();
+}
+
+function deselectAll() {
+  document.querySelectorAll('.bookmark-check, .dupe-check').forEach((cb) => {
+    cb.checked = false;
+  });
+  if (dom.selectAllDupes) dom.selectAllDupes.checked = false;
+  updateSelection();
+}
+
+function selectAllDupes() {
+  document.querySelectorAll('.dupe-check').forEach((cb) => {
+    cb.checked = true;
+  });
+  if (dom.selectAllDupes) dom.selectAllDupes.checked = true;
+  updateSelection();
+}
+
+// ---- Confirmación y limpieza ----
+function confirmClean() {
+  const count = state.selectedIds.size;
+  if (count === 0) return;
+
+  dom.confirmText.textContent = `Se eliminarán ${count} marcador${count !== 1 ? 'es' : ''} de forma permanente. ¿Estás seguro?`;
+  dom.confirmOverlay.style.display = 'flex';
+}
+
+function hideOverlay() {
+  dom.confirmOverlay.style.display = 'none';
+}
+
+async function executeClean() {
+  hideOverlay();
+
+  const ids = Array.from(state.selectedIds);
+  if (ids.length === 0) return;
+
+  dom.btnClean.disabled = true;
+  dom.btnClean.textContent = 'Eliminando...';
+
+  try {
+    const resp = await chrome.runtime.sendMessage({
+      action: 'deleteBookmarks',
+      ids: ids,
+    });
+
+    if (resp.success) {
+      showToast(
+        `🧹 ${resp.deleted} marcador${resp.deleted !== 1 ? 'es' : ''} eliminado${resp.deleted !== 1 ? 's' : ''} correctamente.`,
+        'success'
+      );
+
+      if (resp.errors && resp.errors.length > 0) {
+        console.warn('Errores al eliminar:', resp.errors);
+      }
+
+      // Removerlos del state local
+      const removedSet = new Set(ids);
+      state.results = state.results.filter((r) => !removedSet.has(r.bookmarkId));
+      state.selectedIds = new Set();
+
+      // Recargar interfaz
+      renderResults();
+      renderAllBookmarks();
+      updateSelection();
+
+      // Si no queda nada problemático, ocultar action bar
+      if (state.results.filter(r => r.severity >= 1).length === 0) {
+        dom.actionBar.style.display = 'none';
+      }
+    } else {
+      showToast(`Error: ${resp.error}`, 'error');
+    }
+  } catch (err) {
+    showToast(`Error al eliminar: ${err.message}`, 'error');
+  }
+
+  dom.btnClean.disabled = false;
+  dom.btnClean.textContent = '🗑 Limpiar seleccionados';
+}
+
+// ---- Tabs ----
+function switchTab(tab) {
+  state.currentTab = tab;
+
+  document.querySelectorAll('.tab').forEach((t) => t.classList.remove('active'));
+  document.querySelectorAll('.tab-content').forEach((t) => t.classList.remove('active'));
+
+  document.querySelector(`.tab[data-tab="${tab}"]`).classList.add('active');
+  document.querySelector(`#tabContent-${tab}`).classList.add('active');
+}
+
+// ---- Helpers ----
+function clearLists() {
+  for (const type of TYPE_ORDER) {
+    const listEl = dom[`list${type.charAt(0).toUpperCase() + type.slice(1)}`];
+    if (listEl) listEl.innerHTML = '';
+  }
+  dom.duplicatesList.innerHTML = '';
+  dom.allList.innerHTML = '';
+}
+
+function resetUI() {
+  dom.btnScan.style.display = 'inline-flex';
+  dom.btnCancel.style.display = 'none';
+  dom.progressContainer.style.display = 'none';
+  dom.btnScan.textContent = state.scanCompleted ? 'Volver a escanear' : 'Escanear todo';
+}
+
+function showToast(msg, type = '') {
+  dom.toast.textContent = msg;
+  dom.toast.className = `toast ${type}`;
+  dom.toast.style.display = 'block';
+
+  clearTimeout(dom.toast._timer);
+  dom.toast._timer = setTimeout(() => {
+    dom.toast.style.display = 'none';
+  }, 4000);
+}

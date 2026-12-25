@@ -100,6 +100,17 @@ test('exportBackup returns HTML with all folders and bookmarks, escaping titles 
   assert.match(response.html, /HREF="https:\/\/b\.test\/"/);
 });
 
+test('exportBackup reports failure when bookmarks cannot be read', async () => {
+  const fake = createFakeChrome();
+  await loadBackground(fake);
+  fake.bookmarks.getTree = async () => {
+    throw new Error('read failed');
+  };
+  const response = await fake.__dispatchMessage({ action: 'exportBackup' });
+  assert.equal(response.success, false);
+  assert.match(response.error, /read failed/);
+});
+
 test('failed snapshot save deletes nothing', async () => {
   const fake = createFakeChrome({
     tree: makeTree([

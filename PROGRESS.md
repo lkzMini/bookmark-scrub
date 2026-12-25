@@ -28,5 +28,16 @@
 - [x] Bookmarks deleted during the scan are pruned and filtered out of results.
 - [x] Popup handles paused state and triggers `resumeScan` on `online`.
 
+## Step 5 - Safe rendering
+- [x] All `innerHTML` usage removed from `popup.js`; titles, URLs, folder names and errors use `textContent`/DOM nodes.
+- [x] Duplicate headers rendered with DOM nodes and show exact vs possible duplicate labels.
+- [x] Bookmark URLs are clickable only when `http:`/`https:` (validated by `isHttpUrl`); other protocols render as plain text.
+- [x] `popup.js` is an ES module in both `popup.html` and `full.html`.
+
+## Finish
+- [x] All rules covered by automated tests (including failed backup/snapshot, missing folder undo, HEAD 404/GET 200, fragment-only differences, offline pause, worker restart resume, duplicate protection, safe rendering).
+- [ ] Full diff review and push to origin.
+
 ## Next
-- Step 5: safe rendering (no innerHTML with user data, clickable links only for http/https), then final tests, diff review and push.
+- Final diff review, run full test suite, push to existing private origin.
+

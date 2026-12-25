@@ -9,6 +9,7 @@ import {
   findDuplicates,
   escapeHtml,
   buildBookmarkBackupHtml,
+  isHttpUrl,
 } from '../lib/logic.js';
 
 test('flattenBookmarks returns bookmarks with folder path', () => {
@@ -131,6 +132,16 @@ test('two URLs differing only by query string are not duplicates', () => {
 
 test('escapeHtml escapes special characters', () => {
   assert.equal(escapeHtml(`<a href="x">&'`), '&lt;a href=&quot;x&quot;&gt;&amp;&#39;');
+});
+
+test('isHttpUrl only allows http and https', () => {
+  assert.equal(isHttpUrl('http://example.com/'), true);
+  assert.equal(isHttpUrl('https://example.com/'), true);
+  assert.equal(isHttpUrl('javascript:alert(1)'), false);
+  assert.equal(isHttpUrl('data:text/html,<script>alert(1)</script>'), false);
+  assert.equal(isHttpUrl('file:///C:/secret.txt'), false);
+  assert.equal(isHttpUrl('chrome://settings'), false);
+  assert.equal(isHttpUrl('not a url'), false);
 });
 
 test('buildBookmarkBackupHtml produces importable HTML with escaped titles and URLs', () => {

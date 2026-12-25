@@ -1,11 +1,13 @@
 // ============================================================
 // Bookmark Scrub — Popup UI
 // ============================================================
-// Maneja toda la interfaz del popup y se comunica con
-// el service worker via chrome.runtime.sendMessage
+// Handles the whole popup/full-page UI and talks to the
+// service worker via chrome.runtime.sendMessage
 // ============================================================
 
-// ---- Estado local ----
+import { isHttpUrl } from './lib/logic.js';
+
+// ---- Local state ----
 const state = {
   totalBookmarks: 0,
   results: [],           // Todos los resultados del scan
@@ -515,9 +517,15 @@ function renderResults() {
     const listEl = dom[`list${type.charAt(0).toUpperCase() + type.slice(1)}`];
     if (!listEl) continue;
 
-    listEl.innerHTML = '';
+    listEl.replaceChildren();
     if (items.length === 0) {
-      listEl.innerHTML = '<div class="bookmark-item" style="color:var(--text-muted);font-size:12px;padding:8px 16px">Ninguno</div>';
+      const empty = document.createElement('div');
+      empty.className = 'bookmark-item';
+      empty.style.color = 'var(--text-muted)';
+      empty.style.fontSize = '12px';
+      empty.style.padding = '8px 16px';
+      empty.textContent = 'Ninguno';
+      listEl.appendChild(empty);
       continue;
     }
 
@@ -571,9 +579,14 @@ function createBookmarkItem(item) {
     info.appendChild(path);
   }
 
-  const url = document.createElement('div');
+  const url = document.createElement(isHttpUrl(item.url) ? 'a' : 'div');
   url.className = 'bookmark-url';
   url.textContent = item.url;
+  if (url.tagName === 'A') {
+    url.href = item.url;
+    url.target = '_blank';
+    url.rel = 'noopener noreferrer';
+  }
   info.appendChild(url);
 
   if (item.newUrl) {
@@ -606,7 +619,7 @@ function getStatusClass(item) {
 
 // ---- Render: Duplicates ----
 function renderDuplicates() {
-  dom.duplicatesList.innerHTML = '';
+  dom.duplicatesList.replaceChildren();
 
   if (!state.duplicates || state.duplicates.length === 0) {
     dom.duplicatesEmpty.style.display = 'flex';
@@ -624,10 +637,15 @@ function renderDuplicates() {
     // Header
     const header = document.createElement('div');
     header.className = 'duplicate-header';
-    header.innerHTML = `
-      <span class="dup-count">${group.count} copias</span>
-      <span class="dup-url">${group.normalizedUrl}</span>
-    `;
+    const countEl = document.createElement('span');
+    countEl.className = 'dup-count';
+    const kindLabel = group.kind === 'possible' ? 'Posible duplicado' : 'Duplicado exacto';
+    countEl.textContent = `${group.count} copias · ${kindLabel}`;
+    header.appendChild(countEl);
+    const urlEl = document.createElement('span');
+    urlEl.className = 'dup-url';
+    urlEl.textContent = group.normalizedUrl;
+    header.appendChild(urlEl);
     groupEl.appendChild(header);
 
     // Items
@@ -681,7 +699,7 @@ function renderDuplicates() {
 
 // ---- Render: All bookmarks sorted by severity ----
 function renderAllBookmarks() {
-  dom.allList.innerHTML = '';
+  dom.allList.replaceChildren();
 
   if (!state.results || state.results.length === 0) {
     dom.allEmpty.style.display = 'flex';
@@ -898,10 +916,10 @@ function switchTab(tab) {
 function clearLists() {
   for (const type of TYPE_ORDER) {
     const listEl = dom[`list${type.charAt(0).toUpperCase() + type.slice(1)}`];
-    if (listEl) listEl.innerHTML = '';
+    if (listEl) listEl.replaceChildren();
   }
-  dom.duplicatesList.innerHTML = '';
-  dom.allList.innerHTML = '';
+  dom.duplicatesList.replaceChildren();
+  dom.allList.replaceChildren();
 }
 
 function resetUI() {

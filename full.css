@@ -742,9 +742,11 @@ details[open] .section-toggle {
 
 .toast {
   position: fixed;
-  bottom: 20px;
+  bottom: 88px;
   left: 50%;
   transform: translateX(-50%);
+  max-width: calc(100vw - 32px);
+  text-align: center;
   background: var(--bg-tertiary);
   border: 2px solid var(--border);
   border-radius: var(--radius);

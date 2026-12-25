@@ -39,8 +39,10 @@
 }
 
 body {
-  width: 920px;
-  height: 640px;
+  width: 800px;
+  max-width: 100vw;
+  height: 600px;
+  max-height: 100vh;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, sans-serif;
   font-size: 18px;
   line-height: 1.5;
@@ -49,6 +51,7 @@ body {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  overflow-x: hidden;
 }
 
 /* ============================================================
@@ -748,9 +751,11 @@ details[open] .section-toggle {
 
 .toast {
   position: fixed;
-  bottom: 20px;
+  bottom: 88px;
   left: 50%;
   transform: translateX(-50%);
+  max-width: calc(100vw - 32px);
+  text-align: center;
   background: var(--bg-tertiary);
   border: 2px solid var(--border);
   border-radius: var(--radius);

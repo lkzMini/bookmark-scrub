@@ -254,8 +254,6 @@ function bindEvents() {
 
   // Smart select buttons
   $('#btnSelectDead').addEventListener('click', () => smartSelect('dead'));
-  $('#btnSelectErrors').addEventListener('click', () => smartSelect('errors'));
-  $('#btnSelectRedirects').addEventListener('click', () => smartSelect('redirects'));
   $('#btnSelectDupes').addEventListener('click', selectAllDupes);
   $('#btnDeselectAll').addEventListener('click', deselectAll);
 

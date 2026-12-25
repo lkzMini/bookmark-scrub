@@ -83,3 +83,9 @@
 - [x] `getDuplicates`, deletions and undos initialize first so stale results can never authorize an action.
 - [x] Tests: `old-version scan results are discarded on startup while undo history is kept`, `old-version scan state is discarded without touching undo history`, `current-version scan results are kept on startup`, `SCAN_SCHEMA_VERSION is a positive integer used to version stored results`.
 
+### 9. Interface
+- [x] Popup body is 800x600 with `max-width: 100vw`, `max-height: 100vh` and `overflow-x: hidden`, fitting Chrome's popup limit without horizontal scrolling.
+- [x] Toast is raised to `bottom: 88px` in both popup and full-page styles so it no longer covers the bottom action buttons.
+- [x] Removed the "Seleccionar errores" and "Seleccionar redirecciones" quick buttons and their event bindings from both pages.
+- [x] Tests: `popup fits Chrome 800x600 limit without horizontal scrolling`, `toast does not cover the bottom action buttons`, `quick select buttons for errors and redirects are removed`.
+

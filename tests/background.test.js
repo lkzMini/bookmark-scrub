@@ -449,6 +449,49 @@ test('keeps only the last 10 deletions for undo', async () => {
   assert.equal(fake.__storageObject().scrubUndoStack.length, 0);
 });
 
+test('deleteBookmarks returns deletedIds only for bookmarks actually removed', async () => {
+  const fake = createFakeChrome({
+    tree: makeTree([
+      { id: '10', title: 'A', url: 'https://dup.test/' },
+      { id: '11', title: 'B', url: 'https://dup.test/' },
+      { id: '12', title: 'C', url: 'https://c.test/' },
+    ]),
+  });
+  await loadBackground(fake);
+
+  const response = await fake.__dispatchMessage({
+    action: 'deleteBookmarks',
+    ids: ['10', '11', '12', '999'],
+  });
+  assert.equal(response.success, true);
+  assert.equal(response.deleted, 2);
+  assert.deepEqual([...response.deletedIds].sort(), ['11', '12']);
+  assert.ok(response.skipped.some((s) => s.id === '10' && s.reason === 'duplicate_group'));
+  assert.ok(response.errors.some((e) => e.id === '999'));
+  assert.deepEqual(fake.__bookmarks().map((b) => b.id), ['10']);
+});
+
+test('deleteBookmarks excludes ids whose removal failed from deletedIds', async () => {
+  const fake = createFakeChrome({
+    tree: makeTree([
+      { id: '10', title: 'A', url: 'https://a.test/' },
+      { id: '11', title: 'B', url: 'https://b.test/' },
+    ]),
+  });
+  await loadBackground(fake);
+  const originalRemove = fake.bookmarks.remove.bind(fake.bookmarks);
+  fake.bookmarks.remove = async (id) => {
+    if (id === '11') throw new Error('remove failed');
+    return originalRemove(id);
+  };
+
+  const response = await fake.__dispatchMessage({ action: 'deleteBookmarks', ids: ['10', '11'] });
+  assert.equal(response.success, true);
+  assert.deepEqual(response.deletedIds, ['10']);
+  assert.equal(response.deleted, 1);
+  assert.ok(response.errors.some((e) => e.id === '11'));
+});
+
 test('deleteDuplicates never deletes every copy even if all ids are requested', async () => {
   const fake = createFakeChrome({
     tree: makeTree([

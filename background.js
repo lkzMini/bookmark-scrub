@@ -219,7 +219,7 @@ async function deleteBookmarksWithUndoUnlocked({ ids = [], keepIds = [] } = {}) 
   }
 
   if (targets.length === 0) {
-    return { success: true, deleted: 0, errors, skipped };
+    return { success: true, deleted: 0, deletedIds: [], errors, skipped };
   }
 
   const snapshot = {
@@ -249,16 +249,18 @@ async function deleteBookmarksWithUndoUnlocked({ ids = [], keepIds = [] } = {}) 
   }
 
   let deleted = 0;
+  const deletedIds = [];
   for (const item of snapshot.items) {
     try {
       await chrome.bookmarks.remove(item.id);
       deleted++;
+      deletedIds.push(String(item.id));
     } catch (e) {
       errors.push({ id: item.id, error: e.message });
     }
   }
 
-  return { success: true, deleted, errors, skipped };
+  return { success: true, deleted, deletedIds, errors, skipped };
 }
 
 function findFolderInTree(tree, folderId) {

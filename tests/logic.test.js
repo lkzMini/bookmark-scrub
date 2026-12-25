@@ -9,6 +9,7 @@ import {
   findDuplicates,
   escapeHtml,
   formatUndoResult,
+  formatDeleteResult,
   buildBookmarkBackupHtml,
   isHttpUrl,
 } from '../lib/logic.js';
@@ -163,6 +164,39 @@ test('formatUndoResult reports total failure, partial restore and success', () =
   const success = formatUndoResult({ success: true, restored: 2, failed: 0 });
   assert.equal(success.type, 'success');
   assert.match(success.message, /2 marcadores restaurados/);
+});
+
+test('formatDeleteResult reports how many were kept and why', () => {
+  const success = formatDeleteResult({ success: true, deleted: 2, deletedIds: ['1', '2'] });
+  assert.equal(success.type, 'success');
+  assert.match(success.message, /2 marcadores eliminados/);
+
+  const partial = formatDeleteResult({
+    success: true,
+    deleted: 1,
+    deletedIds: ['12'],
+    skipped: [
+      { id: '10', reason: 'duplicate_group' },
+      { id: '11', reason: 'keep' },
+    ],
+    errors: [{ id: '999', error: 'Marcador no encontrado' }],
+  });
+  assert.equal(partial.type, 'error');
+  assert.match(partial.message, /1 marcador eliminado/);
+  assert.match(partial.message, /Se conservaron 3/);
+  assert.match(partial.message, /1 por protección de duplicados/);
+  assert.match(partial.message, /1 marcados para conservar/);
+  assert.match(partial.message, /1 no se pudieron eliminar/);
+
+  const none = formatDeleteResult({
+    success: true,
+    deleted: 0,
+    deletedIds: [],
+    skipped: [{ id: '10', reason: 'duplicate_group' }],
+    errors: [],
+  });
+  assert.equal(none.type, 'error');
+  assert.match(none.message, /Se conservaron 1/);
 });
 
 test('buildBookmarkBackupHtml produces importable HTML with escaped titles and URLs', () => {

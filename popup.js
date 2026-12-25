@@ -5,7 +5,7 @@
 // service worker via chrome.runtime.sendMessage
 // ============================================================
 
-import { isHttpUrl, formatUndoResult } from './lib/logic.js';
+import { isHttpUrl, formatUndoResult, formatDeleteResult } from './lib/logic.js';
 
 // ---- Local state ----
 const state = {
@@ -799,18 +799,17 @@ async function executeClean() {
     });
 
     if (resp.success) {
-      showToast(
-        `🧹 ${resp.deleted} marcador${resp.deleted !== 1 ? 'es' : ''} eliminado${resp.deleted !== 1 ? 's' : ''} correctamente.`,
-        'success'
-      );
+      const outcome = formatDeleteResult(resp);
+      showToast(outcome.message, outcome.type);
 
       if (resp.errors && resp.errors.length > 0) {
         console.warn('Errores al eliminar:', resp.errors);
       }
 
-      // Remove them from local state
-      const removedSet = new Set(ids);
-      state.results = state.results.filter((r) => !removedSet.has(r.bookmarkId));
+      // Remove only the bookmarks that the background actually deleted.
+      const deletedIds = Array.isArray(resp.deletedIds) ? resp.deletedIds.map(String) : [];
+      const removedSet = new Set(deletedIds);
+      state.results = state.results.filter((r) => !removedSet.has(String(r.bookmarkId)));
       state.selectedIds = new Set();
 
       // Reload UI

@@ -7,6 +7,13 @@ test('popup.js does not use innerHTML or HTML-string insertion APIs', async () =
   assert.doesNotMatch(source, /innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
 });
 
+test('executeClean removes only deletedIds and reports kept bookmarks', async () => {
+  const source = await readFile(new URL('../popup.js', import.meta.url), 'utf8');
+  assert.match(source, /formatDeleteResult/);
+  assert.match(source, /resp\.deletedIds/);
+  assert.match(source, /state\.results = state\.results\.filter\(\(r\) => !removedSet\.has\(/);
+});
+
 test('popup.js only sets href on elements that passed the http/https check', async () => {
   const source = await readFile(new URL('../popup.js', import.meta.url), 'utf8');
   assert.match(source, /import \{[^}]*isHttpUrl[^}]*\} from '\.\/lib\/logic\.js';/);

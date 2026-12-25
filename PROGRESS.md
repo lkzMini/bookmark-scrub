@@ -59,3 +59,8 @@
 - [x] Fake `chrome.bookmarks.create` now rejects out-of-range indexes like Chrome.
 - [x] Tests: `undo restores at the end of an existing folder when saved index is out of range`, `undo restores at the end when folder has fewer items than saved index`, `undo does not use the recovered folder when the original folder still exists`.
 
+### 4. Delete report
+- [x] Background returns `deletedIds` containing only bookmarks actually removed.
+- [x] `executeClean` removes only `deletedIds` from local state and uses `formatDeleteResult` to report how many were kept and why (duplicate protection, keep flag, removal errors).
+- [x] Tests: `deleteBookmarks returns deletedIds only for bookmarks actually removed`, `deleteBookmarks excludes ids whose removal failed from deletedIds`, `formatDeleteResult reports how many were kept and why`, `executeClean removes only deletedIds and reports kept bookmarks`.
+

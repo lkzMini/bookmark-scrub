@@ -21,6 +21,12 @@
 - [x] Duplicate comparison keeps query + fragment; scheme/www/trailing slash variants are "possible" duplicates.
 - [x] Duplicate checkboxes are never preselected; smart-select only picks exact duplicates.
 
+## Step 4 - Scan that survives
+- [x] Queue, nextIndex, progress and results persisted in `scrubScanState` after each batch.
+- [x] Alarm `scrubScanResume` resumes paused/interrupted scans; startup/installed hooks also resume.
+- [x] Serialized start/cancel/resume control prevents duplicate runs; popup shows paused state and asks to resume when online.
+- [x] Bookmarks deleted during the scan are pruned and filtered out of results.
+- [x] Popup handles paused state and triggers `resumeScan` on `online`.
+
 ## Next
-- Step 4: persist scan queue/progress/results after each batch, resume via alarms, safe start/cancel/resume, ignore bookmarks deleted during scan.
-- Step 5: remove all `innerHTML` usage with user data and restrict clickable links to http/https.
+- Step 5: safe rendering (no innerHTML with user data, clickable links only for http/https), then final tests, diff review and push.

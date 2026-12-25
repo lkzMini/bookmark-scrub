@@ -456,3 +456,212 @@ test('duplicate detection during scan keeps fragments distinct and marks possibl
   assert.equal(dupes.duplicates[0].kind, 'possible');
   assert.deepEqual(dupes.duplicates[0].bookmarks.map((b) => b.id), ['12', '13']);
 });
+
+test('offline pause persists state and resumes via alarm when online', async () => {
+  const fake = createFakeChrome({
+    tree: makeTree([{ id: '10', title: 'A', url: 'https://a.test/' }]),
+  });
+  const fetchMock = async (url) => mockResponse(200, url);
+  await loadBackground(fake, { fetch: fetchMock, online: false });
+
+  await fake.__dispatchMessage({ action: 'startScan' });
+  await waitFor(async () => {
+    const p = await fake.__dispatchMessage({ action: 'getScanProgress' });
+    return p.paused ? p : null;
+  });
+
+  const saved = fake.__storageObject().scrubScanState;
+  assert.equal(saved.status, 'paused');
+  assert.equal(saved.queue.length, 1);
+  assert.equal(saved.nextIndex, 0);
+  assert.deepEqual(saved.results, []);
+  assert.ok(fake.__state.alarms.has('scrubScanResume'));
+
+  setOnline(true);
+  await fake.__triggerAlarm();
+  const done = await waitFor(async () => {
+    const p = await fake.__dispatchMessage({ action: 'getScanProgress' });
+    return p.completed ? p : null;
+  });
+  assert.equal(done.results.length, 1);
+  assert.equal(done.results[0].type, 'ok');
+  assert.equal(fake.__state.alarms.has('scrubScanResume'), false);
+});
+
+test('scan resumes after a service worker restart using saved state and alarm', async () => {
+  const queue = [
+    { id: '10', parentId: '1', title: 'A', url: 'https://a.test/', path: ['Bookmarks bar', 'A'] },
+    { id: '11', parentId: '1', title: 'B', url: 'https://b.test/', path: ['Bookmarks bar', 'B'] },
+  ];
+  const savedState = {
+    status: 'running',
+    queue,
+    nextIndex: 1,
+    total: 2,
+    checked: 1,
+    results: [{
+      url: 'https://a.test/',
+      status: 200,
+      type: 'ok',
+      label: 'OK',
+      severity: 0,
+      icon: '✅',
+      bookmarkId: '10',
+      title: 'A',
+      path: ['Bookmarks bar', 'A'],
+    }],
+    currentBatch: 1,
+    scanId: 'scan-before-restart',
+  };
+  const fake = createFakeChrome({
+    tree: makeTree([
+      { id: '10', title: 'A', url: 'https://a.test/' },
+      { id: '11', title: 'B', url: 'https://b.test/' },
+    ]),
+    storage: { scrubScanState: savedState },
+  });
+  const fetched = [];
+  const fetchMock = async (url) => {
+    fetched.push(url);
+    return mockResponse(200, url);
+  };
+
+  // Fresh module = fresh service worker; storage keeps the previous progress.
+  await loadBackground(fake, { fetch: fetchMock, online: true });
+  await fake.__triggerAlarm();
+
+  const done = await waitFor(async () => {
+    const p = await fake.__dispatchMessage({ action: 'getScanProgress' });
+    return p.completed ? p : null;
+  });
+  assert.deepEqual(fetched, ['https://b.test/']);
+  assert.deepEqual(done.results.map((r) => r.bookmarkId), ['10', '11']);
+  const persisted = fake.__storageObject().scrubScanState;
+  assert.equal(persisted.status, 'completed');
+  assert.equal(persisted.nextIndex, 2);
+  assert.equal(persisted.results.length, 2);
+});
+
+test('start and resume are safe against duplicate runs', async () => {
+  const fake = createFakeChrome({
+    tree: makeTree([{ id: '10', title: 'A', url: 'https://a.test/' }]),
+  });
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  let fetchCount = 0;
+  const fetchMock = async (url) => {
+    fetchCount++;
+    await gate;
+    return mockResponse(200, url);
+  };
+  await loadBackground(fake, { fetch: fetchMock, online: true });
+
+  const first = await fake.__dispatchMessage({ action: 'startScan' });
+  assert.equal(first.success, true);
+  const second = await fake.__dispatchMessage({ action: 'startScan' });
+  assert.equal(second.success, false);
+  const resumed = await fake.__dispatchMessage({ action: 'resumeScan' });
+  assert.equal(resumed.success, true);
+  assert.equal(resumed.alreadyRunning, true);
+
+  release();
+  await waitFor(async () => {
+    const p = await fake.__dispatchMessage({ action: 'getScanProgress' });
+    return p.completed ? p : null;
+  });
+  assert.equal(fetchCount, 1);
+});
+
+test('duplicate alarm resumes do not start two scan loops', async () => {
+  const queue = [
+    { id: '10', parentId: '1', title: 'A', url: 'https://a.test/', path: ['Bookmarks bar', 'A'] },
+  ];
+  const fake = createFakeChrome({
+    tree: makeTree([{ id: '10', title: 'A', url: 'https://a.test/' }]),
+    storage: {
+      scrubScanState: {
+        status: 'paused',
+        queue,
+        nextIndex: 0,
+        total: 1,
+        checked: 0,
+        results: [],
+        currentBatch: 0,
+        scanId: 'scan-paused',
+      },
+    },
+  });
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  let fetchCount = 0;
+  const fetchMock = async (url) => {
+    fetchCount++;
+    await gate;
+    return mockResponse(200, url);
+  };
+  await loadBackground(fake, { fetch: fetchMock, online: true });
+
+  const firstAlarm = fake.__triggerAlarm();
+  const secondAlarm = fake.__triggerAlarm();
+  await waitFor(() => (fetchCount > 0 ? true : null));
+  release();
+  await Promise.all([firstAlarm, secondAlarm]);
+  await waitFor(async () => {
+    const p = await fake.__dispatchMessage({ action: 'getScanProgress' });
+    return p.completed ? p : null;
+  });
+  assert.equal(fetchCount, 1);
+});
+
+test('bookmarks deleted during the scan are ignored in results', async () => {
+  const fake = createFakeChrome({
+    tree: makeTree([
+      { id: '10', title: 'A', url: 'https://a.test/' },
+      { id: '11', title: 'B', url: 'https://b.test/' },
+    ]),
+  });
+  const fetchMock = async (url) => {
+    if (url === 'https://a.test/') {
+      await fake.bookmarks.remove('11');
+    }
+    return mockResponse(200, url);
+  };
+  await loadBackground(fake, { fetch: fetchMock, online: true });
+  await fake.__dispatchMessage({ action: 'startScan' });
+
+  const done = await waitFor(async () => {
+    const p = await fake.__dispatchMessage({ action: 'getScanProgress' });
+    return p.completed ? p : null;
+  });
+  assert.equal(done.results.length, 1);
+  assert.equal(done.results[0].bookmarkId, '10');
+});
+
+test('queue, progress and results are persisted after each batch', async () => {
+  const children = [];
+  for (let i = 0; i < 9; i++) {
+    children.push({ id: String(10 + i), title: `B${i}`, url: `https://b${i}.test/` });
+  }
+  const fake = createFakeChrome({ tree: makeTree(children) });
+  const fetchMock = async (url) => mockResponse(200, url);
+  await loadBackground(fake, { fetch: fetchMock, online: true });
+
+  await fake.__dispatchMessage({ action: 'startScan' });
+  const midState = await waitFor(async () => {
+    const saved = fake.__storageObject().scrubScanState;
+    return saved && saved.nextIndex === 8 && saved.status === 'running' ? saved : null;
+  }, 3000);
+  assert.equal(midState.queue.length, 9);
+  assert.equal(midState.results.length, 8);
+  assert.equal(midState.checked, 8);
+
+  const done = await waitFor(async () => {
+    const p = await fake.__dispatchMessage({ action: 'getScanProgress' });
+    return p.completed ? p : null;
+  }, 3000);
+  assert.equal(done.results.length, 9);
+  const finalState = fake.__storageObject().scrubScanState;
+  assert.equal(finalState.status, 'completed');
+  assert.equal(finalState.nextIndex, 9);
+  assert.equal(finalState.results.length, 9);
+});

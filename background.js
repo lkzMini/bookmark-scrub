@@ -14,7 +14,6 @@ import {
   extractFolders,
   classifyStatus,
   classifyFetchError,
-  normalizeUrl,
   findDuplicates,
   buildBookmarkBackupHtml,
 } from './lib/logic.js';
@@ -30,18 +29,34 @@ const UNDO_LIMIT = 10;
 const RECOVERED_FOLDER_TITLE = 'Bookmark Scrub - Recuperados';
 
 // -----------------------------------------------------------
-// Escaneo activo (corre mientras el popup esté abierto)
+// Persistent scan state (survives service worker restarts)
 // -----------------------------------------------------------
+const SCAN_STATE_KEY = 'scrubScanState';
+const SCAN_ALARM_NAME = 'scrubScanResume';
+const RESUME_ALARM_MINUTES = 0.5;
+
 let scanState = {
-  running: false,
-  paused: false,
-  cancelled: false,
-  completed: false,
+  status: 'idle', // idle | running | paused | cancelled | completed
+  queue: [],
+  nextIndex: 0,
   total: 0,
   checked: 0,
   results: [],
+  duplicates: [],
   currentBatch: 0,
+  scanId: null,
 };
+
+let scanInitPromise = null;
+let scanRunPromise = null;
+let cancelRequested = false;
+let scanControlChain = Promise.resolve();
+
+function withScanControl(fn) {
+  const next = scanControlChain.then(() => fn(), () => fn());
+  scanControlChain = next.catch(() => {});
+  return next;
+}
 
 class OfflineError extends Error {
   constructor() {
@@ -380,91 +395,363 @@ async function undoLastDeletion() {
 }
 
 // -----------------------------------------------------------
-// Batch processing
+// Persistent scan engine
 // -----------------------------------------------------------
 
-async function processInBatches(bookmarks, onProgress) {
-  scanState.results = [];
-  scanState.total = bookmarks.length;
-  scanState.checked = 0;
-  scanState.running = true;
-  scanState.paused = false;
-  scanState.cancelled = false;
-  scanState.completed = false;
+function snapshotScanState() {
+  return {
+    status: scanState.status,
+    queue: scanState.queue,
+    nextIndex: scanState.nextIndex,
+    total: scanState.total,
+    checked: scanState.checked,
+    results: scanState.results,
+    currentBatch: scanState.currentBatch,
+    scanId: scanState.scanId,
+    timestamp: Date.now(),
+  };
+}
 
-  for (let i = 0; i < bookmarks.length; i += CONFIG.BATCH_SIZE) {
-    if (scanState.cancelled) {
-      scanState.running = false;
-      onProgress();
-      return;
-    }
-    if (!isOnline()) {
-      // Pause instead of marking links as failed while offline.
-      scanState.running = false;
-      scanState.paused = true;
-      onProgress();
-      return;
-    }
+async function saveScanState() {
+  await chrome.storage.local.set({ [SCAN_STATE_KEY]: snapshotScanState() });
+}
 
-    const batch = bookmarks.slice(i, i + CONFIG.BATCH_SIZE);
-    let batchResults;
-    try {
-      batchResults = await Promise.all(
-        batch.map((bm) =>
-          checkUrl(bm.url).then((r) => ({
-            ...r,
-            bookmarkId: bm.id,
-            title: bm.title,
-            path: bm.path,
-          }))
-        )
-      );
-    } catch (err) {
-      if (err instanceof OfflineError) {
-        scanState.running = false;
-        scanState.paused = true;
-        onProgress();
-        return;
-      }
-      throw err;
-    }
-
-    scanState.results.push(...batchResults);
-    scanState.checked += batch.length;
-    scanState.currentBatch++;
-
-    onProgress();
-
-    if (i + CONFIG.BATCH_SIZE < bookmarks.length) {
-      await new Promise((r) => setTimeout(r, CONFIG.DELAY_BETWEEN_BATCHES_MS));
-    }
-  }
-
-  scanState.running = false;
-  scanState.paused = false;
-  scanState.completed = true;
-
-  // Al finalizar, detectamos duplicados
-  const tree = await chrome.bookmarks.getTree();
-  const allBookmarks = flattenBookmarks(tree);
-  const duplicates = findDuplicates(allBookmarks);
-
+async function saveCompletedScan(duplicates) {
   await chrome.storage.local.set({
+    [SCAN_STATE_KEY]: snapshotScanState(),
     scrubScanResults: scanState.results,
     scrubScanMeta: {
       total: scanState.total,
       checked: scanState.checked,
       completed: true,
+      paused: false,
       timestamp: Date.now(),
     },
     scrubDuplicates: duplicates,
   });
+}
 
-  onProgress(true);
+async function ensureResumeAlarm() {
+  try {
+    await chrome.alarms.create(SCAN_ALARM_NAME, {
+      delayInMinutes: RESUME_ALARM_MINUTES,
+      periodInMinutes: RESUME_ALARM_MINUTES,
+    });
+  } catch {
+    // Alarms are best-effort; a popup message can still resume the scan.
+  }
+}
+
+async function clearResumeAlarm() {
+  try {
+    await chrome.alarms.clear(SCAN_ALARM_NAME);
+  } catch {
+    // Ignore alarm cleanup errors.
+  }
+}
+
+async function initializeScanState() {
+  let data;
+  try {
+    data = await chrome.storage.local.get([
+      SCAN_STATE_KEY,
+      'scrubScanResults',
+      'scrubScanMeta',
+      'scrubDuplicates',
+    ]);
+  } catch {
+    return;
+  }
+
+  if (data[SCAN_STATE_KEY]) {
+    const saved = data[SCAN_STATE_KEY];
+    scanState.status = saved.status || 'idle';
+    scanState.queue = Array.isArray(saved.queue) ? saved.queue : [];
+    scanState.nextIndex = saved.nextIndex || 0;
+    scanState.total = saved.total ?? scanState.queue.length;
+    scanState.checked = saved.checked || 0;
+    scanState.results = Array.isArray(saved.results) ? saved.results : [];
+    scanState.currentBatch = saved.currentBatch || 0;
+    scanState.scanId = saved.scanId || null;
+  } else if (Array.isArray(data.scrubScanResults)) {
+    scanState.results = data.scrubScanResults;
+    scanState.total = data.scrubScanMeta?.total || 0;
+    scanState.checked = data.scrubScanMeta?.checked || 0;
+    scanState.status = data.scrubScanMeta?.completed ? 'completed' : 'idle';
+  }
+
+  if (Array.isArray(data.scrubDuplicates)) {
+    scanState.duplicates = data.scrubDuplicates;
+  }
+
+  // A worker that died mid-scan leaves status "running". Treat it as paused
+  // so an alarm or the popup can resume it from the saved batch.
+  if (scanState.status === 'running') {
+    scanState.status = 'paused';
+    try {
+      await saveScanState();
+    } catch {
+      // Keep the in-memory paused state; resume will retry saving.
+    }
+  }
+
+  if (scanState.status === 'paused') {
+    await ensureResumeAlarm();
+  }
+}
+
+function ensureInitialized() {
+  if (!scanInitPromise) scanInitPromise = initializeScanState();
+  return scanInitPromise;
+}
+
+function startScanLoop() {
+  if (scanRunPromise) return;
+  scanRunPromise = runScanLoop().finally(() => {
+    scanRunPromise = null;
+  });
+}
+
+async function runScanLoop() {
+  try {
+    while (true) {
+      if (cancelRequested || scanState.status === 'cancelled') {
+        scanState.status = 'cancelled';
+        try { await saveScanState(); } catch { /* ignore */ }
+        broadcastProgress(false);
+        return;
+      }
+      if (scanState.status !== 'running') return;
+
+      if (!isOnline()) {
+        // Pause instead of marking links as failed while offline.
+        scanState.status = 'paused';
+        try { await saveScanState(); } catch { /* ignore */ }
+        await ensureResumeAlarm();
+        broadcastProgress(false);
+        return;
+      }
+
+      // Prune bookmarks deleted from the browser since the scan started.
+      const tree = await chrome.bookmarks.getTree();
+      const existing = new Set(flattenBookmarks(tree).map((b) => String(b.id)));
+      const processedPrefix = scanState.queue.slice(0, scanState.nextIndex);
+      const remaining = scanState.queue.slice(scanState.nextIndex);
+      const stillExisting = remaining.filter((bm) => existing.has(String(bm.id)));
+      if (stillExisting.length !== remaining.length) {
+        scanState.queue = [...processedPrefix, ...stillExisting];
+        scanState.total = scanState.queue.length;
+        scanState.results = scanState.results.filter((r) => existing.has(String(r.bookmarkId)));
+      }
+
+      if (scanState.nextIndex >= scanState.queue.length) break;
+
+      const batch = scanState.queue.slice(scanState.nextIndex, scanState.nextIndex + CONFIG.BATCH_SIZE);
+      let batchResults;
+      try {
+        batchResults = await Promise.all(
+          batch.map((bm) =>
+            checkUrl(bm.url).then((r) => ({
+              ...r,
+              bookmarkId: bm.id,
+              title: bm.title,
+              path: bm.path,
+            }))
+          )
+        );
+      } catch (err) {
+        if (err instanceof OfflineError) {
+          scanState.status = 'paused';
+          try { await saveScanState(); } catch { /* ignore */ }
+          await ensureResumeAlarm();
+          broadcastProgress(false);
+          return;
+        }
+        throw err;
+      }
+
+      if (cancelRequested || scanState.status === 'cancelled') {
+        scanState.status = 'cancelled';
+        try { await saveScanState(); } catch { /* ignore */ }
+        broadcastProgress(false);
+        return;
+      }
+      if (scanState.status !== 'running') return;
+
+      scanState.results.push(...batchResults);
+      scanState.nextIndex += batch.length;
+      scanState.checked = scanState.nextIndex;
+      scanState.currentBatch += 1;
+
+      try {
+        await saveScanState();
+      } catch (err) {
+        console.error('Bookmark Scrub: failed to persist scan progress', err);
+        scanState.status = 'paused';
+        await ensureResumeAlarm();
+        broadcastProgress(false);
+        return;
+      }
+
+      if (cancelRequested || scanState.status === 'cancelled') {
+        scanState.status = 'cancelled';
+        try { await saveScanState(); } catch { /* ignore */ }
+        broadcastProgress(false);
+        return;
+      }
+
+      broadcastProgress(false);
+
+      if (scanState.nextIndex < scanState.queue.length) {
+        await new Promise((r) => setTimeout(r, CONFIG.DELAY_BETWEEN_BATCHES_MS));
+      }
+    }
+
+    if (cancelRequested || scanState.status === 'cancelled') {
+      scanState.status = 'cancelled';
+      try { await saveScanState(); } catch { /* ignore */ }
+      broadcastProgress(false);
+      return;
+    }
+
+    // Completed: detect duplicates on the current tree and ignore deleted bookmarks.
+    const tree = await chrome.bookmarks.getTree();
+    const allBookmarks = flattenBookmarks(tree);
+    const existing = new Set(allBookmarks.map((b) => String(b.id)));
+    scanState.results = scanState.results.filter((r) => existing.has(String(r.bookmarkId)));
+    scanState.checked = scanState.results.length;
+    scanState.status = 'completed';
+    const duplicates = findDuplicates(allBookmarks);
+    scanState.duplicates = duplicates;
+
+    try {
+      await saveCompletedScan(duplicates);
+    } catch (err) {
+      console.error('Bookmark Scrub: failed to save completed scan', err);
+    }
+    await clearResumeAlarm();
+    broadcastProgress(true);
+  } catch (err) {
+    console.error('Bookmark Scrub: scan loop failed', err);
+    if (!cancelRequested && scanState.status !== 'cancelled') {
+      scanState.status = 'paused';
+      try { await saveScanState(); } catch { /* ignore */ }
+      await ensureResumeAlarm();
+      broadcastProgress(false);
+    }
+  }
+}
+
+async function startScan(bookmarkIds) {
+  return withScanControl(async () => {
+    await ensureInitialized();
+    if (scanRunPromise || scanState.status === 'running' || scanState.status === 'paused') {
+      return { success: false, error: 'Ya hay un escaneo en curso o pausado' };
+    }
+
+    let tree;
+    try {
+      tree = await chrome.bookmarks.getTree();
+    } catch (err) {
+      return { success: false, error: err.message };
+    }
+
+    let bookmarks = flattenBookmarks(tree);
+    if (bookmarkIds && bookmarkIds.length > 0) {
+      const idSet = new Set(bookmarkIds.map(String));
+      bookmarks = bookmarks.filter((bm) => idSet.has(String(bm.id)));
+    }
+
+    cancelRequested = false;
+    scanState = {
+      ...scanState,
+      status: 'running',
+      queue: bookmarks,
+      nextIndex: 0,
+      total: bookmarks.length,
+      checked: 0,
+      results: [],
+      duplicates: [],
+      currentBatch: 0,
+      scanId: `scan-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    };
+
+    try {
+      await saveScanState();
+    } catch (err) {
+      scanState.status = 'idle';
+      return { success: false, error: err.message };
+    }
+
+    await ensureResumeAlarm();
+    startScanLoop();
+    return { success: true, total: bookmarks.length };
+  });
+}
+
+async function cancelScan() {
+  return withScanControl(async () => {
+    await ensureInitialized();
+    if (scanState.status !== 'running' && scanState.status !== 'paused') {
+      return { success: true, cancelled: false };
+    }
+    cancelRequested = true;
+    scanState.status = 'cancelled';
+    try {
+      await saveScanState();
+    } catch (err) {
+      return { success: false, error: err.message };
+    }
+    await clearResumeAlarm();
+    broadcastProgress(false);
+    return { success: true, cancelled: true };
+  });
+}
+
+async function resumeScan() {
+  return withScanControl(async () => {
+    await ensureInitialized();
+    if (scanRunPromise) {
+      return { success: true, alreadyRunning: true };
+    }
+    if (scanState.status !== 'paused' && scanState.status !== 'running') {
+      return { success: false, error: 'No hay escaneo para reanudar' };
+    }
+    if (!isOnline()) {
+      scanState.status = 'paused';
+      try { await saveScanState(); } catch { /* ignore */ }
+      await ensureResumeAlarm();
+      broadcastProgress(false);
+      return { success: true, paused: true, offline: true };
+    }
+    cancelRequested = false;
+    scanState.status = 'running';
+    try {
+      await saveScanState();
+    } catch (err) {
+      return { success: false, error: err.message };
+    }
+    await ensureResumeAlarm();
+    startScanLoop();
+    return { success: true, resumed: true };
+  });
+}
+
+async function resumeIfNeeded() {
+  await ensureInitialized();
+  if (scanState.status !== 'paused' && scanState.status !== 'running') return;
+  if (scanRunPromise) return;
+  if (!isOnline()) {
+    scanState.status = 'paused';
+    try { await saveScanState(); } catch { /* ignore */ }
+    await ensureResumeAlarm();
+    return;
+  }
+  await resumeScan();
 }
 
 // -----------------------------------------------------------
-// Sistema de mensajes (popup ↔ service worker)
+// Message system (popup <-> service worker)
 // -----------------------------------------------------------
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
@@ -492,48 +779,60 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
 
     case 'startScan': {
-      if (scanState.running) {
-        sendResponse({ success: false, error: 'Ya hay un scan en ejecución' });
-        return true;
-      }
-
-      chrome.bookmarks.getTree().then(async (tree) => {
-        let bookmarks = flattenBookmarks(tree);
-
-        // Si nos pasan bookmarkIds, escaneamos solo esos
-        if (message.bookmarkIds && message.bookmarkIds.length > 0) {
-          const idSet = new Set(message.bookmarkIds);
-          bookmarks = bookmarks.filter((bm) => idSet.has(bm.id));
+      (async () => {
+        try {
+          const result = await startScan(message.bookmarkIds);
+          sendResponse(result);
+        } catch (err) {
+          sendResponse({ success: false, error: err.message });
         }
-
-        sendResponse({ success: true, total: bookmarks.length });
-
-        // Procesamos sin await para no bloquear el response
-        processInBatches(bookmarks, (completed) => {
-          broadcastProgress(completed);
-        });
-      }).catch((err) => {
-        sendResponse({ success: false, error: err.message });
-      });
+      })();
       return true;
     }
 
     case 'getScanProgress': {
-      sendResponse({
-        running: scanState.running,
-        paused: scanState.paused,
-        total: scanState.total,
-        checked: scanState.checked,
-        results: scanState.results,
-        completed: scanState.completed,
-      });
-      return false;
+      (async () => {
+        try {
+          await ensureInitialized();
+          sendResponse({
+            running: scanState.status === 'running',
+            paused: scanState.status === 'paused',
+            completed: scanState.status === 'completed',
+            cancelled: scanState.status === 'cancelled',
+            status: scanState.status,
+            total: scanState.total,
+            checked: scanState.checked,
+            results: scanState.results,
+          });
+        } catch (err) {
+          sendResponse({ success: false, error: err.message });
+        }
+      })();
+      return true;
     }
 
     case 'cancelScan': {
-      scanState.cancelled = true;
-      sendResponse({ success: true });
-      return false;
+      (async () => {
+        try {
+          const result = await cancelScan();
+          sendResponse(result);
+        } catch (err) {
+          sendResponse({ success: false, error: err.message });
+        }
+      })();
+      return true;
+    }
+
+    case 'resumeScan': {
+      (async () => {
+        try {
+          const result = await resumeScan();
+          sendResponse(result);
+        } catch (err) {
+          sendResponse({ success: false, error: err.message });
+        }
+      })();
+      return true;
     }
 
     case 'deleteBookmarks': {
@@ -616,7 +915,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 });
 
 // -----------------------------------------------------------
-// Broadcast de progreso al popup
+// Broadcast progress to the popup
 // -----------------------------------------------------------
 
 function broadcastProgress(completed) {
@@ -625,43 +924,31 @@ function broadcastProgress(completed) {
     total: scanState.total,
     checked: scanState.checked,
     results: scanState.results,
-    running: scanState.running,
-    paused: scanState.paused,
-    completed: !!completed,
+    running: scanState.status === 'running',
+    paused: scanState.status === 'paused',
+    completed: !!completed || scanState.status === 'completed',
+    status: scanState.status,
   }).catch(() => {
-    // El popup puede estar cerrado — es esperable
+    // The popup may be closed; that is expected.
   });
 }
 
 // -----------------------------------------------------------
-// Recuperar estado cacheado al arrancar
+// Startup / alarm resume hooks
 // -----------------------------------------------------------
 
 chrome.runtime.onStartup.addListener(async () => {
-  const cached = await chrome.storage.local.get([
-    'scrubScanResults',
-    'scrubScanMeta',
-    'scrubDuplicates',
-  ]);
-  if (cached.scrubScanResults) {
-    scanState.results = cached.scrubScanResults;
-    scanState.total = cached.scrubScanMeta?.total || 0;
-    scanState.checked = cached.scrubScanMeta?.checked || 0;
-    scanState.completed = cached.scrubScanMeta?.completed || false;
-  }
+  await ensureInitialized();
+  await resumeIfNeeded();
 });
 
-// También corre cuando se instala/recarga la extensión
 chrome.runtime.onInstalled.addListener(async () => {
-  const cached = await chrome.storage.local.get([
-    'scrubScanResults',
-    'scrubScanMeta',
-    'scrubDuplicates',
-  ]);
-  if (cached.scrubScanResults) {
-    scanState.results = cached.scrubScanResults;
-    scanState.total = cached.scrubScanMeta?.total || 0;
-    scanState.checked = cached.scrubScanMeta?.checked || 0;
-    scanState.completed = cached.scrubScanMeta?.completed || false;
-  }
+  await ensureInitialized();
+  await resumeIfNeeded();
+});
+
+chrome.alarms.onAlarm.addListener(async (alarm) => {
+  if (alarm.name !== SCAN_ALARM_NAME) return;
+  await ensureInitialized();
+  await resumeIfNeeded();
 });

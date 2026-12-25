@@ -12,6 +12,7 @@ const state = {
   duplicates: [],        // Grupos de duplicados
   selectedIds: new Set(),
   scanRunning: false,
+  scanPaused: false,
   scanCompleted: false,
   currentTab: 'problems',
 };
@@ -131,6 +132,11 @@ async function init() {
 // Al recuperarlo, preguntamos al service worker
 // el progreso actual para no mostrar datos stale.
 window.addEventListener('focus', syncWithBackground);
+window.addEventListener('online', () => {
+  if (state.scanPaused) {
+    chrome.runtime.sendMessage({ action: 'resumeScan' }).catch(() => {});
+  }
+});
 
 // También un timer de respaldo por si el focus event
 // no se dispara correctamente en algunas versiones.
@@ -138,11 +144,12 @@ let pollTimer = null;
 
 async function syncWithBackground() {
   const progress = await chrome.runtime.sendMessage({ action: 'getScanProgress' });
-  if (!progress) return;
+  if (!progress || !progress.running && !progress.paused && !progress.completed) return;
 
-  if (progress.running && !state.scanRunning) {
-    // El scan arrancó mientras no mirábamos
+  if ((progress.running || progress.paused) && !state.scanRunning) {
+    // The scan started or paused while we were not looking.
     state.scanRunning = true;
+    state.scanPaused = !!progress.paused;
     state.scanCompleted = false;
     dom.btnScan.style.display = 'none';
     dom.btnCancel.style.display = 'inline-flex';
@@ -150,12 +157,14 @@ async function syncWithBackground() {
     dom.emptyState.style.display = 'none';
     dom.loadingState.style.display = 'none';
     dom.actionBar.style.display = 'flex';
+    startPollTimer();
   }
 
   if (progress.completed && !state.scanCompleted) {
-    // El scan terminó mientras no mirábamos
+    // The scan finished while we were not looking.
     state.results = progress.results || [];
     state.scanRunning = false;
+    state.scanPaused = false;
     state.scanCompleted = true;
 
     dom.progressFill.style.width = '100%';
@@ -163,6 +172,7 @@ async function syncWithBackground() {
     dom.btnScan.textContent = 'Volver a escanear';
     dom.btnScan.style.display = 'inline-flex';
     dom.btnCancel.style.display = 'none';
+    stopPollTimer();
 
     const dupeResp = await chrome.runtime.sendMessage({ action: 'getDuplicates' });
     if (dupeResp.success) state.duplicates = dupeResp.duplicates || [];
@@ -174,14 +184,26 @@ async function syncWithBackground() {
     return;
   }
 
-  if (progress.running && progress.results && progress.results.length > state.results.length) {
-    // Hay más resultados de los que tenemos — actualizar
-    state.results = progress.results;
+  if (progress.paused) {
+    state.scanPaused = true;
+    dom.progressLabel.textContent = 'Escaneo pausado (sin conexión). Se reanudará automáticamente.';
+    if (progress.results && progress.results.length > state.results.length) {
+      state.results = progress.results;
+      renderStats();
+    }
+    return;
+  }
+
+  if (progress.running) {
+    state.scanPaused = false;
     const pct = progress.total > 0 ? Math.round((progress.checked / progress.total) * 100) : 0;
     dom.progressFill.style.width = `${pct}%`;
     dom.progressLabel.textContent = `${progress.checked.toLocaleString()} / ${progress.total.toLocaleString()} (${pct}%)`;
     dom.statChecked.textContent = progress.checked.toLocaleString();
-    renderStats();
+    if (progress.results && progress.results.length > state.results.length) {
+      state.results = progress.results;
+      renderStats();
+    }
   }
 }
 
@@ -307,8 +329,9 @@ async function loadCachedResults() {
       return;
     }
 
-    if (progress.running) {
+    if (progress.running || progress.paused) {
       state.scanRunning = true;
+      state.scanPaused = !!progress.paused;
       state.results = progress.results || [];
 
       dom.btnScan.style.display = 'none';
@@ -318,13 +341,19 @@ async function loadCachedResults() {
       dom.loadingState.style.display = 'none';
       dom.actionBar.style.display = 'flex';
 
+      if (progress.paused) {
+        dom.progressLabel.textContent = 'Escaneo pausado (sin conexión). Se reanudará automáticamente.';
+      }
+
       // Si ya hay resultados parciales, mostrarlos
       if (state.results.length > 0) {
         const pct = progress.total > 0
           ? Math.round((progress.checked / progress.total) * 100) : 0;
         dom.progressFill.style.width = `${pct}%`;
-        dom.progressLabel.textContent =
-          `${progress.checked.toLocaleString()} / ${progress.total.toLocaleString()} (${pct}%)`;
+        if (!progress.paused) {
+          dom.progressLabel.textContent =
+            `${progress.checked.toLocaleString()} / ${progress.total.toLocaleString()} (${pct}%)`;
+        }
         dom.statChecked.textContent = progress.checked.toLocaleString();
         renderStats();
         renderResults();
@@ -358,6 +387,7 @@ async function startScan() {
   state.results = [];
   state.selectedIds = new Set();
   state.scanRunning = true;
+  state.scanPaused = false;
   state.scanCompleted = false;
 
   dom.progressFill.style.width = '0%';
@@ -383,6 +413,7 @@ async function startScan() {
 async function cancelScan() {
   await chrome.runtime.sendMessage({ action: 'cancelScan' });
   state.scanRunning = false;
+  state.scanPaused = false;
   stopPollTimer();
   showToast('Escaneo cancelado', '');
   resetUI();
@@ -403,7 +434,13 @@ chrome.runtime.onMessage.addListener((msg) => {
 function handleProgress(msg) {
   const pct = msg.total > 0 ? Math.round((msg.checked / msg.total) * 100) : 0;
   dom.progressFill.style.width = `${pct}%`;
-  dom.progressLabel.textContent = `${msg.checked.toLocaleString()} / ${msg.total.toLocaleString()} (${pct}%)`;
+  if (msg.paused) {
+    state.scanPaused = true;
+    dom.progressLabel.textContent = 'Escaneo pausado (sin conexión). Se reanudará automáticamente.';
+  } else {
+    state.scanPaused = false;
+    dom.progressLabel.textContent = `${msg.checked.toLocaleString()} / ${msg.total.toLocaleString()} (${pct}%)`;
+  }
 
   dom.statChecked.textContent = msg.checked.toLocaleString();
 
@@ -415,6 +452,7 @@ function handleProgress(msg) {
 
 async function handleComplete(msg) {
   state.scanRunning = false;
+  state.scanPaused = false;
   state.scanCompleted = true;
   state.results = msg.results || [];
 

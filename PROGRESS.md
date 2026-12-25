@@ -64,3 +64,8 @@
 - [x] `executeClean` removes only `deletedIds` from local state and uses `formatDeleteResult` to report how many were kept and why (duplicate protection, keep flag, removal errors).
 - [x] Tests: `deleteBookmarks returns deletedIds only for bookmarks actually removed`, `deleteBookmarks excludes ids whose removal failed from deletedIds`, `formatDeleteResult reports how many were kept and why`, `executeClean removes only deletedIds and reports kept bookmarks`.
 
+### 5. Duplicate protection
+- [x] Background keeps at least one copy per duplicate group unless stored scan results confirm every copy is `not_found`, `gone` or `invalid_url` and all copies were requested; UI hints are ignored.
+- [x] Duplicate groups whose copies are all dead show selectable checkboxes for every copy; confirmation dialog explains when all copies will be deleted or when one copy will be kept.
+- [x] Tests: `all-dead duplicate group can be fully deleted with stored scan confirmation`, `duplicate protection keeps one copy unless stored results confirm all dead`, `allBookmarksConfirmedDead requires stored dead results for every copy`, `getDuplicateSelectionWarnings distinguishes all-dead from protected groups`, `confirmation dialog mentions the all-dead duplicate exception`.
+

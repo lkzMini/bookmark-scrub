@@ -5,7 +5,13 @@
 // service worker via chrome.runtime.sendMessage
 // ============================================================
 
-import { isHttpUrl, formatUndoResult, formatDeleteResult } from './lib/logic.js';
+import {
+  isHttpUrl,
+  formatUndoResult,
+  formatDeleteResult,
+  allBookmarksConfirmedDead,
+  getDuplicateSelectionWarnings,
+} from './lib/logic.js';
 
 // ---- Local state ----
 const state = {
@@ -634,13 +640,18 @@ function renderDuplicates() {
     const groupEl = document.createElement('div');
     groupEl.className = 'duplicate-group';
 
+    const allDead = allBookmarksConfirmedDead(
+      (group.bookmarks || []).map((bm) => bm.id),
+      state.results
+    );
+
     // Header
     const header = document.createElement('div');
     header.className = 'duplicate-header';
     const countEl = document.createElement('span');
     countEl.className = 'dup-count';
     const kindLabel = group.kind === 'possible' ? 'Posible duplicado' : 'Duplicado exacto';
-    countEl.textContent = `${group.count} copias · ${kindLabel}`;
+    countEl.textContent = `${group.count} copias · ${kindLabel}${allDead ? ' · todas caídas' : ''}`;
     header.appendChild(countEl);
     const urlEl = document.createElement('span');
     urlEl.className = 'dup-url';
@@ -661,8 +672,8 @@ function renderDuplicates() {
       const item = document.createElement('div');
       item.className = 'duplicate-item';
 
-      if (idx === 0) {
-        // Keep this one
+      if (idx === 0 && !allDead) {
+        // Keep this one unless the scan confirmed every copy is dead.
         const badge = document.createElement('span');
         badge.className = 'keep-badge';
         badge.textContent = '✓ Conservar';
@@ -672,7 +683,7 @@ function renderDuplicates() {
         const cb = document.createElement('input');
         cb.type = 'checkbox';
         cb.className = 'dupe-check';
-        cb.dataset.keepId = sorted[0].id;
+        cb.dataset.keepId = allDead ? '' : sorted[0].id;
         cb.dataset.removeId = bm.id;
         cb.dataset.kind = group.kind || 'exact';
         cb.checked = false;
@@ -775,7 +786,26 @@ function confirmClean() {
   const count = state.selectedIds.size;
   if (count === 0) return;
 
-  dom.confirmText.textContent = `Se eliminarán ${count} marcador${count !== 1 ? 'es' : ''}. Podrás deshacerlo con «Deshacer». ¿Estás seguro?`;
+  const duplicateInfo = getDuplicateSelectionWarnings(
+    state.duplicates,
+    state.selectedIds,
+    state.results
+  );
+  let extra = '';
+  if (duplicateInfo.protectedGroups > 0) {
+    const label = duplicateInfo.protectedGroups === 1
+      ? '1 grupo de duplicados'
+      : `${duplicateInfo.protectedGroups} grupos de duplicados`;
+    extra += ` Se conservará una copia de ${label}.`;
+  }
+  if (duplicateInfo.allDeadGroups > 0) {
+    const label = duplicateInfo.allDeadGroups === 1
+      ? '1 grupo de duplicados'
+      : `${duplicateInfo.allDeadGroups} grupos de duplicados`;
+    extra += ` Todos los marcadores de ${label} están confirmados como caídos: se eliminarán todas las copias, sin conservar ninguna.`;
+  }
+
+  dom.confirmText.textContent = `Se eliminarán ${count} marcador${count !== 1 ? 'es' : ''}.${extra} Podrás deshacerlo con «Deshacer». ¿Estás seguro?`;
   dom.confirmOverlay.style.display = 'flex';
 }
 

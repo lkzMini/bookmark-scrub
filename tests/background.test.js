@@ -513,6 +513,77 @@ test('deleteDuplicates never deletes every copy even if all ids are requested', 
   assert.equal(remaining[0].id, '10');
 });
 
+test('all-dead duplicate group can be fully deleted with stored scan confirmation', async () => {
+  const fake = createFakeChrome({
+    tree: makeTree([
+      { id: '10', title: 'A', url: 'https://dup.test/' },
+      { id: '11', title: 'B', url: 'https://dup.test/' },
+    ]),
+    storage: {
+      scrubScanResults: [
+        { bookmarkId: '10', type: 'not_found' },
+        { bookmarkId: '11', type: 'gone' },
+      ],
+    },
+  });
+  await loadBackground(fake);
+
+  const response = await fake.__dispatchMessage({
+    action: 'deleteDuplicates',
+    groups: [{ keepId: null, removeIds: ['10', '11'] }],
+  });
+  assert.equal(response.success, true);
+  assert.equal(response.deleted, 2);
+  assert.deepEqual([...response.deletedIds].sort(), ['10', '11']);
+  assert.equal(response.skipped.length, 0);
+  assert.equal(fake.__bookmarks().length, 0);
+});
+
+test('duplicate protection keeps one copy unless stored results confirm all dead', async () => {
+  const cases = [
+    { name: 'no scan results', results: null },
+    {
+      name: 'one live copy',
+      results: [
+        { bookmarkId: '10', type: 'not_found' },
+        { bookmarkId: '11', type: 'ok' },
+      ],
+    },
+    {
+      name: 'one unverified copy',
+      results: [
+        { bookmarkId: '10', type: 'not_found' },
+        { bookmarkId: '11', type: 'unverified' },
+      ],
+    },
+    {
+      name: 'one copy missing from results',
+      results: [{ bookmarkId: '10', type: 'not_found' }],
+    },
+  ];
+
+  for (const testCase of cases) {
+    const storage = testCase.results ? { scrubScanResults: testCase.results } : {};
+    const fake = createFakeChrome({
+      tree: makeTree([
+        { id: '10', title: 'A', url: 'https://dup.test/' },
+        { id: '11', title: 'B', url: 'https://dup.test/' },
+      ]),
+      storage,
+    });
+    await loadBackground(fake);
+
+    // The UI cannot override this with extra fields.
+    const response = await fake.__dispatchMessage({
+      action: 'deleteDuplicates',
+      groups: [{ keepId: null, removeIds: ['10', '11'], allDead: true }],
+    });
+    assert.equal(response.deleted, 1, testCase.name);
+    assert.ok(response.skipped.some((s) => s.reason === 'duplicate_group'), testCase.name);
+    assert.equal(fake.__bookmarks().length, 1, testCase.name);
+  }
+});
+
 test('deleteBookmarks never deletes every copy of a duplicate group', async () => {
   const fake = createFakeChrome({
     tree: makeTree([

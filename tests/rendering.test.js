@@ -7,6 +7,13 @@ test('popup.js does not use innerHTML or HTML-string insertion APIs', async () =
   assert.doesNotMatch(source, /innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
 });
 
+test('confirmation dialog mentions the all-dead duplicate exception', async () => {
+  const source = await readFile(new URL('../popup.js', import.meta.url), 'utf8');
+  assert.match(source, /getDuplicateSelectionWarnings/);
+  assert.match(source, /confirmados como caídos/);
+  assert.match(source, /allBookmarksConfirmedDead/);
+});
+
 test('executeClean removes only deletedIds and reports kept bookmarks', async () => {
   const source = await readFile(new URL('../popup.js', import.meta.url), 'utf8');
   assert.match(source, /formatDeleteResult/);

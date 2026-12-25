@@ -10,6 +10,8 @@ import {
   escapeHtml,
   formatUndoResult,
   formatDeleteResult,
+  allBookmarksConfirmedDead,
+  getDuplicateSelectionWarnings,
   buildBookmarkBackupHtml,
   isHttpUrl,
 } from '../lib/logic.js';
@@ -197,6 +199,49 @@ test('formatDeleteResult reports how many were kept and why', () => {
   });
   assert.equal(none.type, 'error');
   assert.match(none.message, /Se conservaron 1/);
+});
+
+test('allBookmarksConfirmedDead requires stored dead results for every copy', () => {
+  const deadResults = [
+    { bookmarkId: '10', type: 'not_found' },
+    { bookmarkId: '11', type: 'gone' },
+    { bookmarkId: '12', type: 'invalid_url' },
+  ];
+  assert.equal(allBookmarksConfirmedDead(['10', '11', '12'], deadResults), true);
+  assert.equal(allBookmarksConfirmedDead(['10', '11'], [
+    { bookmarkId: '10', type: 'not_found' },
+    { bookmarkId: '11', type: 'unverified' },
+  ]), false);
+  assert.equal(allBookmarksConfirmedDead(['10', '11'], [
+    { bookmarkId: '10', type: 'not_found' },
+  ]), false);
+  assert.equal(allBookmarksConfirmedDead(['10'], []), false);
+});
+
+test('getDuplicateSelectionWarnings distinguishes all-dead from protected groups', () => {
+  const duplicates = [
+    { bookmarks: [{ id: '10' }, { id: '11' }] },
+    { bookmarks: [{ id: '20' }, { id: '21' }] },
+  ];
+  const results = [
+    { bookmarkId: '10', type: 'not_found' },
+    { bookmarkId: '11', type: 'gone' },
+    { bookmarkId: '20', type: 'not_found' },
+    { bookmarkId: '21', type: 'ok' },
+  ];
+  const allSelected = getDuplicateSelectionWarnings(
+    duplicates,
+    new Set(['10', '11', '20', '21']),
+    results
+  );
+  assert.deepEqual(allSelected, { allDeadGroups: 1, protectedGroups: 1 });
+
+  const partialSelection = getDuplicateSelectionWarnings(
+    duplicates,
+    new Set(['10', '11', '20']),
+    results
+  );
+  assert.deepEqual(partialSelection, { allDeadGroups: 1, protectedGroups: 0 });
 });
 
 test('buildBookmarkBackupHtml produces importable HTML with escaped titles and URLs', () => {

@@ -16,6 +16,7 @@ import {
   classifyFetchError,
   findDuplicates,
   buildBookmarkBackupHtml,
+  allBookmarksConfirmedDead,
 } from './lib/logic.js';
 
 const CONFIG = {
@@ -165,7 +166,7 @@ async function checkUrl(url) {
 // Deletion snapshots and undo
 // -----------------------------------------------------------
 
-function protectDuplicateGroups(tree, requestedIds, keepIds = []) {
+function protectDuplicateGroups(tree, requestedIds, keepIds = [], scanResults = []) {
   const allBookmarks = flattenBookmarks(tree);
   const idSet = new Set(requestedIds.map(String));
   const keepSet = new Set(keepIds.map(String));
@@ -179,12 +180,14 @@ function protectDuplicateGroups(tree, requestedIds, keepIds = []) {
     }
   }
 
-  // Never remove every copy in a duplicate group.
+  // Never remove every copy in a duplicate group, unless the stored scan
+  // results confirm that every copy in the group is dead and all were selected.
   for (const group of findDuplicates(allBookmarks)) {
     const memberIds = group.bookmarks.map((b) => String(b.id));
     if (memberIds.length < 2) continue;
     const survivors = memberIds.filter((id) => !idSet.has(id));
     if (survivors.length === 0) {
+      if (allBookmarksConfirmedDead(memberIds, scanResults)) continue;
       const preferred = memberIds.find((id) => keepSet.has(id)) || memberIds[0];
       idSet.delete(preferred);
       skipped.push({ id: preferred, reason: 'duplicate_group' });
@@ -205,7 +208,14 @@ async function deleteBookmarksWithUndoUnlocked({ ids = [], keepIds = [] } = {}) 
   const allBookmarks = flattenBookmarks(tree);
   const byId = new Map(allBookmarks.map((b) => [String(b.id), b]));
   const requested = (ids || []).map(String);
-  const { ids: allowedIds, skipped } = protectDuplicateGroups(tree, requested, keepIds);
+  let scanResults = [];
+  try {
+    const stored = await chrome.storage.local.get('scrubScanResults');
+    if (Array.isArray(stored.scrubScanResults)) scanResults = stored.scrubScanResults;
+  } catch {
+    // Without stored results, duplicate protection stays conservative.
+  }
+  const { ids: allowedIds, skipped } = protectDuplicateGroups(tree, requested, keepIds, scanResults);
   const errors = [];
   const targets = [];
 

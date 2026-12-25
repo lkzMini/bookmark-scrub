@@ -18,21 +18,22 @@ const state = {
 
 // ---- Mapeo de tipos a secciones ----
 const TYPE_SECTIONS = {
-  dns_failure: 'dead',
   not_found: 'dead',
   gone: 'dead',
-  connection_refused: 'dead',
   invalid_url: 'dead',
+  unverified: 'errors',
   timeout: 'errors',
   server_error: 'errors',
   ssl_error: 'errors',
   connection_reset: 'errors',
   network_error: 'errors',
   unknown_error: 'errors',
-  redirected: 'redirects',
-  auth_required: 'auth',
-  forbidden: 'auth',
+  dns_failure: 'errors',
+  connection_refused: 'errors',
+  auth_required: 'errors',
+  forbidden: 'errors',
   rate_limited: 'errors',
+  redirected: 'redirects',
   ok: 'ok',
   skipped: 'ok',
   unknown: 'errors',
@@ -238,7 +239,7 @@ function bindEvents() {
   // Select all duplicates top checkbox
   if (dom.selectAllDupes) {
     dom.selectAllDupes.addEventListener('change', (e) => {
-      document.querySelectorAll('.dupe-check').forEach((cb) => {
+      document.querySelectorAll('.dupe-check[data-kind="exact"]').forEach((cb) => {
         cb.checked = e.target.checked;
       });
       updateSelection();
@@ -611,13 +612,14 @@ function renderDuplicates() {
         badge.textContent = '✓ Conservar';
         item.appendChild(badge);
       } else {
-        // Mark for deletion
+        // Mark for deletion (never preselected)
         const cb = document.createElement('input');
         cb.type = 'checkbox';
         cb.className = 'dupe-check';
         cb.dataset.keepId = sorted[0].id;
         cb.dataset.removeId = bm.id;
-        cb.checked = true;
+        cb.dataset.kind = group.kind || 'exact';
+        cb.checked = false;
         item.appendChild(cb);
       }
 
@@ -705,7 +707,7 @@ function deselectAll() {
 }
 
 function selectAllDupes() {
-  document.querySelectorAll('.dupe-check').forEach((cb) => {
+  document.querySelectorAll('.dupe-check[data-kind="exact"]').forEach((cb) => {
     cb.checked = true;
   });
   if (dom.selectAllDupes) dom.selectAllDupes.checked = true;

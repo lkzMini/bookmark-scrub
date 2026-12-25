@@ -34,6 +34,7 @@ const RECOVERED_FOLDER_TITLE = 'Bookmark Scrub - Recuperados';
 // -----------------------------------------------------------
 let scanState = {
   running: false,
+  paused: false,
   cancelled: false,
   completed: false,
   total: 0,
@@ -42,12 +43,48 @@ let scanState = {
   currentBatch: 0,
 };
 
+class OfflineError extends Error {
+  constructor() {
+    super('Offline');
+    this.name = 'OfflineError';
+  }
+}
+
+function isOnline() {
+  return typeof navigator === 'undefined' || navigator.onLine !== false;
+}
+
 // -----------------------------------------------------------
 // URL checker
 // -----------------------------------------------------------
 
+async function fetchWithTimeout(url, options) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), CONFIG.REQUEST_TIMEOUT_MS);
+  try {
+    return await fetch(url, {
+      ...options,
+      credentials: 'omit',
+      signal: controller.signal,
+      redirect: 'follow',
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function cancelResponseBody(response) {
+  try {
+    if (response && response.body && typeof response.body.cancel === 'function') {
+      await response.body.cancel();
+    }
+  } catch {
+    // Body may already be closed or locked.
+  }
+}
+
 async function checkUrl(url) {
-  // Primero validamos que la URL sea parseable
+  // Validate the URL first.
   let parsed;
   try {
     parsed = new URL(url);
@@ -55,54 +92,49 @@ async function checkUrl(url) {
     return { url, status: 0, type: 'invalid_url', label: 'URL mal formada', severity: 3, icon: '📛' };
   }
 
-  // Solo protocolos http/https
+  // Only http/https protocols are checked.
   if (!['http:', 'https:'].includes(parsed.protocol)) {
     return { url, status: 0, type: 'skipped', label: `Protocolo ignorado: ${parsed.protocol}`, severity: 0, icon: '⏭️' };
   }
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), CONFIG.REQUEST_TIMEOUT_MS);
+  if (!isOnline()) throw new OfflineError();
+
+  let headStatus = null;
+  let headFinalUrl = url;
+  let headFailed = false;
 
   try {
-    let response = await fetch(url, {
-      method: 'HEAD',
-      signal: controller.signal,
-      redirect: 'follow',
-    });
-    clearTimeout(timer);
-
-    const result = classifyStatus(
-      response.status,
-      response.url,
-      url
-    );
-    return { url, status: response.status, ...result };
-  } catch (headErr) {
-    clearTimeout(timer);
-
-    // Fallback: GET con Range mínimo para minimizar transferencia
-    try {
-      const c2 = new AbortController();
-      const t2 = setTimeout(() => c2.abort(), CONFIG.REQUEST_TIMEOUT_MS);
-      const response = await fetch(url, {
-        method: 'GET',
-        signal: c2.signal,
-        redirect: 'follow',
-        headers: { Range: 'bytes=0-0' },
-      });
-      clearTimeout(t2);
-
-      const result = classifyStatus(
-        response.status,
-        response.url,
-        url
-      );
-      return { url, status: response.status, ...result };
-    } catch (getErr) {
-      // Error completo — lo clasificamos
-      return { url, status: 0, ...classifyFetchError(getErr) };
-    }
+    const response = await fetchWithTimeout(url, { method: 'HEAD' });
+    headStatus = response.status;
+    headFinalUrl = response.url || url;
+    await cancelResponseBody(response);
+  } catch {
+    if (!isOnline()) throw new OfflineError();
+    headFailed = true;
   }
+
+  // A 2xx HEAD response is enough; no GET confirmation needed.
+  if (!headFailed && headStatus >= 200 && headStatus < 300) {
+    const result = classifyStatus(headStatus, headFinalUrl, url);
+    return { url, status: headStatus, ...result };
+  }
+
+  // Any HEAD response other than 2xx (or a failed HEAD) must be confirmed with GET.
+  if (!isOnline()) throw new OfflineError();
+
+  let response;
+  try {
+    response = await fetchWithTimeout(url, { method: 'GET' });
+  } catch (getErr) {
+    if (!isOnline()) throw new OfflineError();
+    return { url, status: 0, ...classifyFetchError(getErr) };
+  }
+
+  const status = response.status;
+  const finalUrl = response.url || url;
+  await cancelResponseBody(response);
+  const result = classifyStatus(status, finalUrl, url);
+  return { url, status, ...result };
 }
 
 // -----------------------------------------------------------
@@ -356,6 +388,7 @@ async function processInBatches(bookmarks, onProgress) {
   scanState.total = bookmarks.length;
   scanState.checked = 0;
   scanState.running = true;
+  scanState.paused = false;
   scanState.cancelled = false;
   scanState.completed = false;
 
@@ -365,18 +398,36 @@ async function processInBatches(bookmarks, onProgress) {
       onProgress();
       return;
     }
+    if (!isOnline()) {
+      // Pause instead of marking links as failed while offline.
+      scanState.running = false;
+      scanState.paused = true;
+      onProgress();
+      return;
+    }
 
     const batch = bookmarks.slice(i, i + CONFIG.BATCH_SIZE);
-    const batchResults = await Promise.all(
-      batch.map((bm) =>
-        checkUrl(bm.url).then((r) => ({
-          ...r,
-          bookmarkId: bm.id,
-          title: bm.title,
-          path: bm.path,
-        }))
-      )
-    );
+    let batchResults;
+    try {
+      batchResults = await Promise.all(
+        batch.map((bm) =>
+          checkUrl(bm.url).then((r) => ({
+            ...r,
+            bookmarkId: bm.id,
+            title: bm.title,
+            path: bm.path,
+          }))
+        )
+      );
+    } catch (err) {
+      if (err instanceof OfflineError) {
+        scanState.running = false;
+        scanState.paused = true;
+        onProgress();
+        return;
+      }
+      throw err;
+    }
 
     scanState.results.push(...batchResults);
     scanState.checked += batch.length;
@@ -390,6 +441,7 @@ async function processInBatches(bookmarks, onProgress) {
   }
 
   scanState.running = false;
+  scanState.paused = false;
   scanState.completed = true;
 
   // Al finalizar, detectamos duplicados
@@ -469,6 +521,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     case 'getScanProgress': {
       sendResponse({
         running: scanState.running,
+        paused: scanState.paused,
         total: scanState.total,
         checked: scanState.checked,
         results: scanState.results,
@@ -573,6 +626,7 @@ function broadcastProgress(completed) {
     checked: scanState.checked,
     results: scanState.results,
     running: scanState.running,
+    paused: scanState.paused,
     completed: !!completed,
   }).catch(() => {
     // El popup puede estar cerrado — es esperable

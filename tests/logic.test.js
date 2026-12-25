@@ -43,19 +43,37 @@ test('flattenBookmarks returns bookmarks with folder path', () => {
   assert.deepEqual(folders.map((f) => f.id), ['1', '11']);
 });
 
-test('classifyStatus classifies 2xx, redirects and errors', () => {
+test('classifyStatus only marks 404/410 as dead and everything else as unverified', () => {
   assert.equal(classifyStatus(200, 'https://a.test/', 'https://a.test/').type, 'ok');
   assert.equal(classifyStatus(200, 'https://b.test/', 'https://a.test/').type, 'redirected');
   assert.equal(classifyStatus(301, 'https://a.test/', 'https://a.test/').type, 'redirected');
   assert.equal(classifyStatus(404, 'https://a.test/', 'https://a.test/').type, 'not_found');
   assert.equal(classifyStatus(410, 'https://a.test/', 'https://a.test/').type, 'gone');
-  assert.equal(classifyStatus(500, 'https://a.test/', 'https://a.test/').type, 'server_error');
+  for (const status of [401, 403, 405, 429, 500, 502, 503]) {
+    const result = classifyStatus(status, 'https://a.test/', 'https://a.test/');
+    assert.equal(result.type, 'unverified');
+    assert.match(result.label, /^No se pudo comprobar/);
+    assert.notEqual(result.severity, 3);
+  }
 });
 
-test('classifyFetchError classifies errors', () => {
-  assert.equal(classifyFetchError({ name: 'AbortError' }).type, 'timeout');
-  assert.equal(classifyFetchError({ message: 'INVALID_URL' }).type, 'invalid_url');
-  assert.equal(classifyFetchError({ message: 'Failed to fetch' }).type, 'network_error');
+test('classifyFetchError never infers DNS, SSL or refused connections', () => {
+  const abort = classifyFetchError({ name: 'AbortError' });
+  assert.equal(abort.type, 'unverified');
+  assert.match(abort.label, /^No se pudo comprobar/);
+  const invalid = classifyFetchError({ message: 'INVALID_URL' });
+  assert.equal(invalid.type, 'invalid_url');
+  for (const message of [
+    'Failed to fetch',
+    'net::ERR_NAME_NOT_RESOLVED',
+    'net::ERR_CERT_AUTHORITY_INVALID',
+    'net::ERR_CONNECTION_REFUSED',
+  ]) {
+    const result = classifyFetchError({ message });
+    assert.equal(result.type, 'unverified');
+    assert.match(result.label, /^No se pudo comprobar/);
+    assert.doesNotMatch(result.label, /DNS|SSL|rechazada|resuelve/i);
+  }
 });
 
 test('normalizeUrl canonicalizes host, scheme and trailing slash', () => {
@@ -63,7 +81,14 @@ test('normalizeUrl canonicalizes host, scheme and trailing slash', () => {
   assert.equal(normalizeUrl('https://example.com/'), 'https://example.com/');
 });
 
-test('findDuplicates groups bookmarks by normalized URL', () => {
+test('normalizeUrl keeps query string and fragment', () => {
+  assert.equal(
+    normalizeUrl('http://www.example.com/page/?a=1#section'),
+    'https://example.com/page?a=1#section'
+  );
+});
+
+test('findDuplicates groups exact and possible duplicates', () => {
   const bookmarks = [
     { id: '1', title: 'A', url: 'https://example.com/' },
     { id: '2', title: 'B', url: 'https://example.com/' },
@@ -72,7 +97,36 @@ test('findDuplicates groups bookmarks by normalized URL', () => {
   const groups = findDuplicates(bookmarks);
   assert.equal(groups.length, 1);
   assert.equal(groups[0].count, 2);
+  assert.equal(groups[0].kind, 'exact');
   assert.equal(groups[0].bookmarks[0].id, '1');
+});
+
+test('findDuplicates marks scheme, www and trailing slash variants as possible', () => {
+  const variants = [
+    { id: '1', title: 'A', url: 'https://example.com/page' },
+    { id: '2', title: 'B', url: 'http://example.com/page/' },
+    { id: '3', title: 'C', url: 'https://www.example.com/page' },
+  ];
+  const groups = findDuplicates(variants);
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].kind, 'possible');
+  assert.equal(groups[0].label, 'Posible duplicado');
+});
+
+test('two URLs differing only by fragment are not duplicates', () => {
+  const groups = findDuplicates([
+    { id: '1', title: 'A', url: 'https://example.com/page#one' },
+    { id: '2', title: 'B', url: 'https://example.com/page#two' },
+  ]);
+  assert.equal(groups.length, 0);
+});
+
+test('two URLs differing only by query string are not duplicates', () => {
+  const groups = findDuplicates([
+    { id: '1', title: 'A', url: 'https://example.com/page?a=1' },
+    { id: '2', title: 'B', url: 'https://example.com/page?a=2' },
+  ]);
+  assert.equal(groups.length, 0);
 });
 
 test('escapeHtml escapes special characters', () => {

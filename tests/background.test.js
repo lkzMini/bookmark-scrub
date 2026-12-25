@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createFakeChrome } from './fake-chrome.js';
-import { loadBackground } from './helpers.js';
+import { loadBackground, setOnline } from './helpers.js';
 
 function makeTree(barChildren, otherChildren = []) {
   return [
@@ -14,6 +14,28 @@ function makeTree(barChildren, otherChildren = []) {
       ],
     },
   ];
+}
+
+async function waitFor(check, timeoutMs = 1500) {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    const value = await check();
+    if (value) return value;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  throw new Error('Timed out waiting for condition');
+}
+
+function mockResponse(status, url, tracker = []) {
+  return {
+    status,
+    url,
+    body: {
+      cancel: async () => {
+        tracker.push('cancel');
+      },
+    },
+  };
 }
 
 test('getBookmarks returns flattened bookmarks and folders from chrome.bookmarks', async () => {
@@ -247,4 +269,190 @@ test('deleteBookmarks never deletes every copy of a duplicate group', async () =
   assert.equal(response.deleted, 1);
   assert.ok(response.skipped.some((s) => s.reason === 'duplicate_group'));
   assert.equal(fake.__bookmarks().length, 1);
+});
+
+test('HEAD 404 confirmed by GET 200 is OK, with credentials omit and body cancelled', async () => {
+  const fake = createFakeChrome({
+    tree: makeTree([{ id: '10', title: 'A', url: 'https://a.test/' }]),
+  });
+  const calls = [];
+  const cancels = [];
+  const fetchMock = async (url, options) => {
+    calls.push({ url, method: options.method, credentials: options.credentials, redirect: options.redirect });
+    if (options.method === 'HEAD') return mockResponse(404, url, cancels);
+    return mockResponse(200, url, cancels);
+  };
+  await loadBackground(fake, { fetch: fetchMock, online: true });
+
+  const start = await fake.__dispatchMessage({ action: 'startScan' });
+  assert.equal(start.success, true);
+  const progress = await waitFor(async () => {
+    const p = await fake.__dispatchMessage({ action: 'getScanProgress' });
+    return p.completed ? p : null;
+  });
+  assert.equal(progress.results.length, 1);
+  assert.equal(progress.results[0].type, 'ok');
+  assert.equal(progress.results[0].status, 200);
+  assert.deepEqual(calls.map((c) => c.method), ['HEAD', 'GET']);
+  assert.ok(calls.every((c) => c.credentials === 'omit'));
+  assert.ok(calls.every((c) => c.redirect === 'follow'));
+  assert.equal(cancels.length, 2);
+});
+
+test('HEAD 2xx does not issue a GET request', async () => {
+  const fake = createFakeChrome({
+    tree: makeTree([{ id: '10', title: 'A', url: 'https://a.test/' }]),
+  });
+  const calls = [];
+  const fetchMock = async (url, options) => {
+    calls.push(options.method);
+    return mockResponse(200, url);
+  };
+  await loadBackground(fake, { fetch: fetchMock, online: true });
+
+  await fake.__dispatchMessage({ action: 'startScan' });
+  const progress = await waitFor(async () => {
+    const p = await fake.__dispatchMessage({ action: 'getScanProgress' });
+    return p.completed ? p : null;
+  });
+  assert.equal(progress.results[0].type, 'ok');
+  assert.deepEqual(calls, ['HEAD']);
+});
+
+test('404/410 confirmed by GET are dead; 401/403/405/429/5xx are unverified', async () => {
+  const cases = [
+    { head: 404, get: 404, expectedType: 'not_found', dead: true },
+    { head: 404, get: 410, expectedType: 'gone', dead: true },
+    { head: 404, get: 403, expectedType: 'unverified', dead: false },
+    { head: 405, get: 405, expectedType: 'unverified', dead: false },
+    { head: 401, get: 401, expectedType: 'unverified', dead: false },
+    { head: 429, get: 429, expectedType: 'unverified', dead: false },
+    { head: 503, get: 503, expectedType: 'unverified', dead: false },
+  ];
+
+  for (const testCase of cases) {
+    const fake = createFakeChrome({
+      tree: makeTree([{ id: '10', title: 'A', url: 'https://a.test/' }]),
+    });
+    const fetchMock = async (url, options) => mockResponse(
+      options.method === 'HEAD' ? testCase.head : testCase.get,
+      url
+    );
+    await loadBackground(fake, { fetch: fetchMock, online: true });
+    await fake.__dispatchMessage({ action: 'startScan' });
+    const progress = await waitFor(async () => {
+      const p = await fake.__dispatchMessage({ action: 'getScanProgress' });
+      return p.completed ? p : null;
+    });
+    const result = progress.results[0];
+    assert.equal(result.type, testCase.expectedType, `head ${testCase.head} get ${testCase.get}`);
+    if (testCase.dead) {
+      assert.equal(result.severity, 3);
+    } else {
+      assert.match(result.label, /^No se pudo comprobar/);
+      assert.notEqual(result.severity, 3);
+    }
+  }
+});
+
+test('generic network error after HEAD is unverified and never mentions DNS/SSL/refused', async () => {
+  const fake = createFakeChrome({
+    tree: makeTree([{ id: '10', title: 'A', url: 'https://a.test/' }]),
+  });
+  const fetchMock = async (url, options) => {
+    if (options.method === 'HEAD') return mockResponse(404, url);
+    throw new TypeError('Failed to fetch');
+  };
+  await loadBackground(fake, { fetch: fetchMock, online: true });
+  await fake.__dispatchMessage({ action: 'startScan' });
+  const progress = await waitFor(async () => {
+    const p = await fake.__dispatchMessage({ action: 'getScanProgress' });
+    return p.completed ? p : null;
+  });
+  const result = progress.results[0];
+  assert.equal(result.type, 'unverified');
+  assert.equal(result.label, 'No se pudo comprobar (error de red)');
+  assert.doesNotMatch(result.label, /DNS|SSL|rechazada|resuelve/i);
+});
+
+test('invalid URL is classified as dead', async () => {
+  const fake = createFakeChrome({
+    tree: makeTree([{ id: '10', title: 'Bad', url: 'not a valid url' }]),
+  });
+  const fetchMock = async () => {
+    throw new Error('fetch should not be called for an invalid URL');
+  };
+  await loadBackground(fake, { fetch: fetchMock, online: true });
+  await fake.__dispatchMessage({ action: 'startScan' });
+  const progress = await waitFor(async () => {
+    const p = await fake.__dispatchMessage({ action: 'getScanProgress' });
+    return p.completed ? p : null;
+  });
+  assert.equal(progress.results[0].type, 'invalid_url');
+  assert.equal(progress.results[0].severity, 3);
+});
+
+test('offline pauses the scan without marking links as failed', async () => {
+  const fake = createFakeChrome({
+    tree: makeTree([{ id: '10', title: 'A', url: 'https://a.test/' }]),
+  });
+  let fetchCalls = 0;
+  const fetchMock = async () => {
+    fetchCalls++;
+    throw new Error('should not fetch while offline');
+  };
+  await loadBackground(fake, { fetch: fetchMock, online: false });
+
+  const start = await fake.__dispatchMessage({ action: 'startScan' });
+  assert.equal(start.success, true);
+  const progress = await waitFor(async () => {
+    const p = await fake.__dispatchMessage({ action: 'getScanProgress' });
+    return p.paused ? p : null;
+  });
+  assert.equal(progress.running, false);
+  assert.equal(progress.results.length, 0);
+  assert.equal(progress.checked, 0);
+  assert.equal(fetchCalls, 0);
+});
+
+test('going offline mid-request pauses the scan instead of recording a failure', async () => {
+  const fake = createFakeChrome({
+    tree: makeTree([{ id: '10', title: 'A', url: 'https://a.test/' }]),
+  });
+  const fetchMock = async () => {
+    setOnline(false);
+    throw new TypeError('Failed to fetch');
+  };
+  await loadBackground(fake, { fetch: fetchMock, online: true });
+
+  await fake.__dispatchMessage({ action: 'startScan' });
+  const progress = await waitFor(async () => {
+    const p = await fake.__dispatchMessage({ action: 'getScanProgress' });
+    return p.paused ? p : null;
+  });
+  assert.equal(progress.results.length, 0);
+  assert.equal(progress.checked, 0);
+});
+
+test('duplicate detection during scan keeps fragments distinct and marks possible duplicates', async () => {
+  const fake = createFakeChrome({
+    tree: makeTree([
+      { id: '10', title: 'A', url: 'https://example.com/page#one' },
+      { id: '11', title: 'B', url: 'https://example.com/page#two' },
+      { id: '12', title: 'C', url: 'http://www.example.com/other/' },
+      { id: '13', title: 'D', url: 'https://example.com/other' },
+    ]),
+  });
+  const fetchMock = async (url) => mockResponse(200, url);
+  await loadBackground(fake, { fetch: fetchMock, online: true });
+  await fake.__dispatchMessage({ action: 'startScan' });
+  await waitFor(async () => {
+    const p = await fake.__dispatchMessage({ action: 'getScanProgress' });
+    return p.completed ? p : null;
+  });
+  const dupes = await fake.__dispatchMessage({ action: 'getDuplicates' });
+  assert.equal(dupes.success, true);
+  assert.equal(dupes.duplicates.length, 1);
+  assert.equal(dupes.duplicates[0].kind, 'possible');
+  assert.deepEqual(dupes.duplicates[0].bookmarks.map((b) => b.id), ['12', '13']);
 });

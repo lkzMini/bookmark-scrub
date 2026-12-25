@@ -53,3 +53,9 @@
 - [x] Deletions and undos run through a single background operation queue (`enqueueOperation`).
 - [x] Tests: `concurrent undo calls restore the same bookmark only once`, `concurrent deletes and undos run through a single queue`.
 
+### 3. Restore position
+- [x] When the original folder exists, an out-of-range saved index is clamped to the end of that folder.
+- [x] "Bookmark Scrub - Recuperados" is used only when the original folder no longer exists; create failures in an existing folder stay pending.
+- [x] Fake `chrome.bookmarks.create` now rejects out-of-range indexes like Chrome.
+- [x] Tests: `undo restores at the end of an existing folder when saved index is out of range`, `undo restores at the end when folder has fewer items than saved index`, `undo does not use the recovered folder when the original folder still exists`.
+

@@ -161,8 +161,10 @@ export function createFakeChrome(options = {}) {
           children: bookmark.url === undefined ? [] : undefined,
         };
         nodes.set(id, node);
-        if (bookmark.index === undefined || bookmark.index === null || bookmark.index < 0 || bookmark.index >= parent.children.length) {
+        if (bookmark.index === undefined || bookmark.index === null) {
           parent.children.push(node);
+        } else if (bookmark.index < 0 || bookmark.index > parent.children.length) {
+          throw new Error('Index out of bounds.');
         } else {
           parent.children.splice(bookmark.index, 0, node);
         }

@@ -328,6 +328,101 @@ test('concurrent deletes and undos run through a single queue', async () => {
   assert.equal(fake.__storageObject().scrubUndoStack.length, 1);
 });
 
+test('undo restores at the end of an existing folder when saved index is out of range', async () => {
+  const fake = createFakeChrome({
+    tree: makeTree([
+      {
+        id: '20',
+        title: 'Folder',
+        children: [
+          { id: '21', title: 'A', url: 'https://a.test/' },
+          { id: '22', title: 'B', url: 'https://b.test/' },
+          { id: '23', title: 'C', url: 'https://c.test/' },
+        ],
+      },
+    ]),
+  });
+  await loadBackground(fake);
+  await fake.__dispatchMessage({ action: 'deleteBookmarks', ids: ['22'] });
+
+  // Simulate later removals outside the extension: folder still exists but has fewer items.
+  await fake.bookmarks.remove('21');
+  await fake.bookmarks.remove('23');
+
+  const undo = await fake.__dispatchMessage({ action: 'undoLastDeletion' });
+  assert.equal(undo.success, true);
+  assert.equal(undo.restored, 1);
+  const bookmarks = fake.__bookmarks();
+  assert.equal(bookmarks.length, 1);
+  assert.equal(bookmarks[0].url, 'https://b.test/');
+  assert.equal(bookmarks[0].parentId, '20');
+  assert.equal(bookmarks[0].index, 0);
+  assert.equal(fake.__findFolderByTitle('Bookmark Scrub - Recuperados'), null);
+});
+
+test('undo restores at the end when folder has fewer items than saved index', async () => {
+  const fake = createFakeChrome({
+    tree: makeTree([
+      {
+        id: '20',
+        title: 'Folder',
+        children: [
+          { id: '21', title: 'A', url: 'https://a.test/' },
+          { id: '22', title: 'B', url: 'https://b.test/' },
+          { id: '23', title: 'C', url: 'https://c.test/' },
+          { id: '24', title: 'D', url: 'https://d.test/' },
+        ],
+      },
+    ]),
+  });
+  await loadBackground(fake);
+  await fake.__dispatchMessage({ action: 'deleteBookmarks', ids: ['23'] });
+
+  // Folder keeps two items; saved index was 2, now equals the end of the folder.
+  await fake.bookmarks.remove('21');
+  await fake.bookmarks.remove('22');
+
+  const undo = await fake.__dispatchMessage({ action: 'undoLastDeletion' });
+  assert.equal(undo.success, true);
+  const bookmarks = fake.__bookmarks();
+  assert.deepEqual(bookmarks.map((b) => b.url), ['https://d.test/', 'https://c.test/']);
+  assert.equal(bookmarks[1].parentId, '20');
+  assert.equal(bookmarks[1].index, 1);
+  assert.equal(fake.__findFolderByTitle('Bookmark Scrub - Recuperados'), null);
+});
+
+test('undo does not use the recovered folder when the original folder still exists', async () => {
+  const fake = createFakeChrome({
+    tree: makeTree([
+      {
+        id: '20',
+        title: 'Folder',
+        children: [
+          { id: '21', title: 'A', url: 'https://a.test/' },
+          { id: '22', title: 'B', url: 'https://b.test/' },
+        ],
+      },
+    ]),
+  });
+  await loadBackground(fake);
+  await fake.__dispatchMessage({ action: 'deleteBookmarks', ids: ['22'] });
+
+  const originalCreate = fake.bookmarks.create.bind(fake.bookmarks);
+  fake.bookmarks.create = async (bookmark) => {
+    if (bookmark.url === 'https://b.test/') throw new Error('create failed');
+    return originalCreate(bookmark);
+  };
+
+  const undo = await fake.__dispatchMessage({ action: 'undoLastDeletion' });
+  assert.equal(undo.success, false);
+  assert.equal(undo.restored, 0);
+  assert.equal(fake.__findFolderByTitle('Bookmark Scrub - Recuperados'), null);
+  assert.equal(fake.__bookmarks().some((b) => b.url === 'https://b.test/'), false);
+  const stack = fake.__storageObject().scrubUndoStack;
+  assert.equal(stack.length, 1);
+  assert.equal(stack[0].items[0].url, 'https://b.test/');
+});
+
 test('keeps only the last 10 deletions for undo', async () => {
   const children = [];
   for (let i = 0; i < 11; i++) {

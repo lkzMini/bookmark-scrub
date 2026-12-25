@@ -359,6 +359,18 @@ async function undoLastDeletionUnlocked() {
         pendingItems.push(item);
         continue;
       }
+    } else {
+      // If the saved index no longer fits in the existing folder, append at the end.
+      try {
+        const children = await chrome.bookmarks.getChildren(parentId);
+        const validIndex = typeof index === 'number'
+          && Number.isInteger(index)
+          && index >= 0
+          && index <= children.length;
+        if (!validIndex) index = children.length;
+      } catch {
+        index = undefined;
+      }
     }
 
     try {
@@ -371,30 +383,38 @@ async function undoLastDeletionUnlocked() {
       restored++;
       existingIds.add(String(created.id));
     } catch (err) {
-      // If the original folder disappeared meanwhile, fall back to the recovered folder.
-      if (parentFolder) {
-        try {
-          tree = await chrome.bookmarks.getTree();
-          if (!recoveredFolderId) {
-            recoveredFolderId = await ensureRecoveredFolder(tree);
-            tree = await chrome.bookmarks.getTree();
-          }
-          const created = await chrome.bookmarks.create({
-            parentId: recoveredFolderId,
-            title: item.title || '',
-            url: item.url,
-          });
-          restored++;
-          existingIds.add(String(created.id));
-          continue;
-        } catch (fallbackErr) {
-          errors.push({ id: item.id, error: fallbackErr.message });
-          pendingItems.push(item);
-          continue;
-        }
+      // Only fall back to the recovered folder if the original folder no longer exists.
+      let folderStillExists = Boolean(parentFolder);
+      try {
+        const freshTree = await chrome.bookmarks.getTree();
+        tree = freshTree;
+        folderStillExists = Boolean(findFolderInTree(freshTree, parentId));
+      } catch {
+        // Keep the previous knowledge about the folder.
       }
-      errors.push({ id: item.id, error: err.message });
-      pendingItems.push(item);
+
+      if (folderStillExists) {
+        errors.push({ id: item.id, error: err.message });
+        pendingItems.push(item);
+        continue;
+      }
+
+      try {
+        if (!recoveredFolderId) {
+          recoveredFolderId = await ensureRecoveredFolder(tree);
+          tree = await chrome.bookmarks.getTree();
+        }
+        const created = await chrome.bookmarks.create({
+          parentId: recoveredFolderId,
+          title: item.title || '',
+          url: item.url,
+        });
+        restored++;
+        existingIds.add(String(created.id));
+      } catch (fallbackErr) {
+        errors.push({ id: item.id, error: fallbackErr.message });
+        pendingItems.push(item);
+      }
     }
   }
 

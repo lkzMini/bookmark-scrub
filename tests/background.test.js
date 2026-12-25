@@ -290,6 +290,44 @@ test('undo keeps only failed items on partial restore', async () => {
   assert.equal(fake.__storageObject().scrubUndoStack.length, 0);
 });
 
+test('concurrent undo calls restore the same bookmark only once', async () => {
+  const fake = createFakeChrome({
+    tree: makeTree([
+      { id: '10', title: 'A', url: 'https://a.test/' },
+      { id: '11', title: 'B', url: 'https://b.test/' },
+    ]),
+  });
+  await loadBackground(fake);
+  await fake.__dispatchMessage({ action: 'deleteBookmarks', ids: ['11'] });
+
+  const [first, second] = await Promise.all([
+    fake.__dispatchMessage({ action: 'undoLastDeletion' }),
+    fake.__dispatchMessage({ action: 'undoLastDeletion' }),
+  ]);
+
+  assert.equal([first, second].filter((r) => r.success).length, 1);
+  assert.equal(fake.__bookmarks().filter((b) => b.url === 'https://b.test/').length, 1);
+  assert.equal(fake.__bookmarks().length, 2);
+});
+
+test('concurrent deletes and undos run through a single queue', async () => {
+  const fake = createFakeChrome({
+    tree: makeTree([
+      { id: '10', title: 'A', url: 'https://a.test/' },
+      { id: '11', title: 'B', url: 'https://b.test/' },
+    ]),
+  });
+  await loadBackground(fake);
+
+  const [del1, del2] = await Promise.all([
+    fake.__dispatchMessage({ action: 'deleteBookmarks', ids: ['11'] }),
+    fake.__dispatchMessage({ action: 'deleteBookmarks', ids: ['11'] }),
+  ]);
+  assert.equal(del1.deleted + del2.deleted, 1);
+  assert.equal(fake.__bookmarks().filter((b) => b.url === 'https://b.test/').length, 0);
+  assert.equal(fake.__storageObject().scrubUndoStack.length, 1);
+});
+
 test('keeps only the last 10 deletions for undo', async () => {
   const children = [];
   for (let i = 0; i < 11; i++) {

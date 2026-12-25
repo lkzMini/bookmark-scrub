@@ -58,6 +58,15 @@ function withScanControl(fn) {
   return next;
 }
 
+// Deletions and undos must never overlap.
+let operationQueue = Promise.resolve();
+
+function enqueueOperation(task) {
+  const run = operationQueue.then(task, task);
+  operationQueue = run.then(() => undefined, () => undefined);
+  return run;
+}
+
 class OfflineError extends Error {
   constructor() {
     super('Offline');
@@ -185,7 +194,7 @@ function protectDuplicateGroups(tree, requestedIds, keepIds = []) {
   return { ids: [...idSet], skipped };
 }
 
-async function deleteBookmarksWithUndo({ ids = [], keepIds = [] } = {}) {
+async function deleteBookmarksWithUndoUnlocked({ ids = [], keepIds = [] } = {}) {
   let tree;
   try {
     tree = await chrome.bookmarks.getTree();
@@ -302,7 +311,7 @@ async function ensureRecoveredFolder(tree) {
   return created.id;
 }
 
-async function undoLastDeletion() {
+async function undoLastDeletionUnlocked() {
   let stack;
   try {
     const stored = await chrome.storage.local.get(UNDO_STACK_KEY);
@@ -412,6 +421,14 @@ async function undoLastDeletion() {
   }
 
   return { success: true, restored, failed, partial: failed > 0, errors };
+}
+
+function deleteBookmarksWithUndo(options) {
+  return enqueueOperation(() => deleteBookmarksWithUndoUnlocked(options));
+}
+
+function undoLastDeletion() {
+  return enqueueOperation(() => undoLastDeletionUnlocked());
 }
 
 // -----------------------------------------------------------

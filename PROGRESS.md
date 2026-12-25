@@ -49,3 +49,7 @@
 - [x] Total failure returns `success: false`; partial failure returns `restored`/`failed`/`partial` and the UI reports both cases.
 - [x] Tests: `undo keeps pending items when restoring fails and reports failure`, `undo keeps only failed items on partial restore`, `formatUndoResult reports total failure, partial restore and success`.
 
+### 2. Concurrent operations
+- [x] Deletions and undos run through a single background operation queue (`enqueueOperation`).
+- [x] Tests: `concurrent undo calls restore the same bookmark only once`, `concurrent deletes and undos run through a single queue`.
+

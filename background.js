@@ -764,11 +764,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }).catch((err) => {
         sendResponse({ success: false, error: err.message });
       });
-      return true; // canal asíncrono
+      return true; // async channel
     }
 
     case 'getStats': {
-      // Resumen rápido: total de marcadores, carpetas, etc.
+      // Quick summary: bookmark count, etc.
       chrome.bookmarks.getTree().then((tree) => {
         const bookmarks = flattenBookmarks(tree);
         sendResponse({ success: true, total: bookmarks.length });

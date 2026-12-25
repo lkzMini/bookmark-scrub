@@ -1,5 +1,5 @@
 /* ============================================================
-   Bookmark Scrub — Estilos (VERSIÓN GRANDE)
+   Bookmark Scrub - Styles (LARGE VERSION)
    ============================================================ */
 
 :root {
@@ -440,7 +440,7 @@ details[open] .section-toggle {
    ============================================================ */
 
 .bookmark-list {
-  /* Sin límite de altura — todo scrollea dentro de #main-content */
+  /* No height limit - everything scrolls inside #main-content */
 }
 
 .bookmark-list::-webkit-scrollbar {

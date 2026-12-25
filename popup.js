@@ -10,8 +10,8 @@ import { isHttpUrl } from './lib/logic.js';
 // ---- Local state ----
 const state = {
   totalBookmarks: 0,
-  results: [],           // Todos los resultados del scan
-  duplicates: [],        // Grupos de duplicados
+  results: [],           // All scan results
+  duplicates: [],        // Duplicate groups
   selectedIds: new Set(),
   scanRunning: false,
   scanPaused: false,
@@ -19,7 +19,7 @@ const state = {
   currentTab: 'problems',
 };
 
-// ---- Mapeo de tipos a secciones ----
+// ---- Type to section mapping ----
 const TYPE_SECTIONS = {
   not_found: 'dead',
   gone: 'dead',
@@ -120,7 +120,7 @@ const dom = {
   allList: $('#all-list'),
 };
 
-// ---- Inicialización ----
+// ---- Initialization ----
 document.addEventListener('DOMContentLoaded', init);
 
 async function init() {
@@ -129,10 +129,10 @@ async function init() {
   await refreshUndoButton();
 }
 
-// ---- Sincronización al recuperar foco ----
-// Cuando el popup pierde foco, Chrome pausa el JS.
-// Al recuperarlo, preguntamos al service worker
-// el progreso actual para no mostrar datos stale.
+// ---- Sync when regaining focus ----
+// When the popup loses focus, Chrome pauses its JS.
+// On focus, ask the service worker for current progress
+// to avoid showing stale data.
 window.addEventListener('focus', syncWithBackground);
 window.addEventListener('online', () => {
   if (state.scanPaused) {
@@ -140,8 +140,8 @@ window.addEventListener('online', () => {
   }
 });
 
-// También un timer de respaldo por si el focus event
-// no se dispara correctamente en algunas versiones.
+// Also a fallback timer in case the focus event
+// does not fire correctly in some versions.
 let pollTimer = null;
 
 async function syncWithBackground() {
@@ -209,8 +209,8 @@ async function syncWithBackground() {
   }
 }
 
-// Timer de respaldo mientras el scan corre:
-// actualiza cada 3s por si los mensajes push se pierden.
+// Fallback timer while the scan runs:
+// refresh every 3s in case push messages are lost.
 function startPollTimer() {
   stopPollTimer();
   pollTimer = setInterval(syncWithBackground, 3000);
@@ -233,7 +233,7 @@ function bindEvents() {
   if (dom.btnExport) dom.btnExport.addEventListener('click', exportBackup);
   if (dom.btnUndo) dom.btnUndo.addEventListener('click', undoLastDeletion);
 
-  // Open full tab (solo en popup, no en full.html)
+  // Open full tab (popup only, not in full.html)
   const openTabBtn = $('#btnOpenTab');
   if (openTabBtn) {
     openTabBtn.addEventListener('click', () => {
@@ -299,7 +299,7 @@ function bindEvents() {
   });
 }
 
-// ---- Cargar resultados cacheados ----
+// ---- Load cached results ----
 async function loadCachedResults() {
   dom.loadingState.style.display = 'flex';
 
@@ -316,7 +316,7 @@ async function loadCachedResults() {
       state.results = progress.results || [];
       state.scanCompleted = true;
 
-      // Cargar duplicados
+      // Load duplicates
       const dupeResp = await chrome.runtime.sendMessage({ action: 'getDuplicates' });
       if (dupeResp.success) {
         state.duplicates = dupeResp.duplicates || [];
@@ -347,7 +347,7 @@ async function loadCachedResults() {
         dom.progressLabel.textContent = 'Escaneo pausado (sin conexión). Se reanudará automáticamente.';
       }
 
-      // Si ya hay resultados parciales, mostrarlos
+      // Show partial results if any
       if (state.results.length > 0) {
         const pct = progress.total > 0
           ? Math.round((progress.checked / progress.total) * 100) : 0;
@@ -366,7 +366,7 @@ async function loadCachedResults() {
       return;
     }
 
-    // Sin datos previos — mostrar empty state
+    // No previous data - show empty state
     dom.loadingState.style.display = 'none';
     dom.emptyState.style.display = 'flex';
 
@@ -377,7 +377,7 @@ async function loadCachedResults() {
   }
 }
 
-// ---- Escaneo ----
+// ---- Scanning ----
 async function startScan() {
   dom.emptyState.style.display = 'none';
   dom.loadingState.style.display = 'none';
@@ -395,7 +395,7 @@ async function startScan() {
   dom.progressFill.style.width = '0%';
   dom.progressLabel.textContent = 'Iniciando escaneo...';
 
-  // Limpiar lists
+  // Clear lists
   clearLists();
 
   const resp = await chrome.runtime.sendMessage({ action: 'startScan' });
@@ -421,7 +421,7 @@ async function cancelScan() {
   resetUI();
 }
 
-// ---- Recepción de progreso (desde service worker) ----
+// ---- Progress messages (from service worker) ----
 chrome.runtime.onMessage.addListener((msg) => {
   switch (msg.action) {
     case 'scanProgress':
@@ -467,7 +467,7 @@ async function handleComplete(msg) {
 
   stopPollTimer();
 
-  // Cargar duplicados
+  // Load duplicates
   const dupeResp = await chrome.runtime.sendMessage({ action: 'getDuplicates' });
   if (dupeResp.success) {
     state.duplicates = dupeResp.duplicates || [];
@@ -505,7 +505,7 @@ function renderStats() {
   dom.badgeDuplicates.textContent = state.duplicates.length;
 }
 
-// ---- Render: Results por categoría ----
+// ---- Render: Results by category ----
 function renderResults() {
   const byType = groupByType(state.results);
 
@@ -720,7 +720,7 @@ function renderAllBookmarks() {
   }
 }
 
-// ---- Selección ----
+// ---- Selection ----
 function updateSelection() {
   state.selectedIds = new Set();
 
@@ -770,7 +770,7 @@ function selectAllDupes() {
   updateSelection();
 }
 
-// ---- Confirmación y limpieza ----
+// ---- Confirmation and cleanup ----
 function confirmClean() {
   const count = state.selectedIds.size;
   if (count === 0) return;
@@ -808,18 +808,18 @@ async function executeClean() {
         console.warn('Errores al eliminar:', resp.errors);
       }
 
-      // Removerlos del state local
+      // Remove them from local state
       const removedSet = new Set(ids);
       state.results = state.results.filter((r) => !removedSet.has(r.bookmarkId));
       state.selectedIds = new Set();
 
-      // Recargar interfaz
+      // Reload UI
       renderResults();
       renderAllBookmarks();
       updateSelection();
       await refreshUndoButton();
 
-      // Si no queda nada problemático, ocultar action bar
+      // If no problems remain, hide the action bar
       if (state.results.filter(r => r.severity >= 1).length === 0) {
         dom.actionBar.style.display = 'none';
       }

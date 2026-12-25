@@ -36,8 +36,9 @@
 
 ## Finish
 - [x] All rules covered by automated tests (including failed backup/snapshot, missing folder undo, HEAD 404/GET 200, fragment-only differences, offline pause, worker restart resume, duplicate protection, safe rendering).
-- [ ] Full diff review and push to origin.
+- [x] Full diff reviewed; remaining code comments translated to English.
+- [x] Pushed to the existing private `origin/main`.
 
 ## Next
-- Final diff review, run full test suite, push to existing private origin.
+- None. Ready for manual testing in a new Chrome profile.
 

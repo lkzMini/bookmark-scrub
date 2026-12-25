@@ -1,6 +1,6 @@
 /* ============================================================
-   Bookmark Scrub — Estilos VISTA COMPLETA (pestaña)
-   Sin límites de ventana — usa todo el viewport
+   Bookmark Scrub - Full page styles (tab)
+   No window limits - uses the full viewport
    ============================================================ */
 
 :root {
@@ -442,7 +442,7 @@ details[open] .section-toggle {
    ============================================================ */
 
 .bookmark-list {
-  /* Sin max-height: se expande libremente */
+  /* No max-height: expands freely */
 }
 
 .bookmark-item {

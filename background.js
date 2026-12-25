@@ -16,6 +16,7 @@ import {
   classifyFetchError,
   normalizeUrl,
   findDuplicates,
+  buildBookmarkBackupHtml,
 } from './lib/logic.js';
 
 const CONFIG = {
@@ -23,6 +24,10 @@ const CONFIG = {
   DELAY_BETWEEN_BATCHES_MS: 800,
   REQUEST_TIMEOUT_MS: 12000,
 };
+
+const UNDO_STACK_KEY = 'scrubUndoStack';
+const UNDO_LIMIT = 10;
+const RECOVERED_FOLDER_TITLE = 'Bookmark Scrub - Recuperados';
 
 // -----------------------------------------------------------
 // Escaneo activo (corre mientras el popup esté abierto)
@@ -98,6 +103,248 @@ async function checkUrl(url) {
       return { url, status: 0, ...classifyFetchError(getErr) };
     }
   }
+}
+
+// -----------------------------------------------------------
+// Deletion snapshots and undo
+// -----------------------------------------------------------
+
+function protectDuplicateGroups(tree, requestedIds, keepIds = []) {
+  const allBookmarks = flattenBookmarks(tree);
+  const idSet = new Set(requestedIds.map(String));
+  const keepSet = new Set(keepIds.map(String));
+  const skipped = [];
+
+  // A bookmark explicitly marked as "keep" must never be deleted.
+  for (const keepId of keepSet) {
+    if (idSet.has(keepId)) {
+      idSet.delete(keepId);
+      skipped.push({ id: keepId, reason: 'keep' });
+    }
+  }
+
+  // Never remove every copy in a duplicate group.
+  for (const group of findDuplicates(allBookmarks)) {
+    const memberIds = group.bookmarks.map((b) => String(b.id));
+    if (memberIds.length < 2) continue;
+    const survivors = memberIds.filter((id) => !idSet.has(id));
+    if (survivors.length === 0) {
+      const preferred = memberIds.find((id) => keepSet.has(id)) || memberIds[0];
+      idSet.delete(preferred);
+      skipped.push({ id: preferred, reason: 'duplicate_group' });
+    }
+  }
+
+  return { ids: [...idSet], skipped };
+}
+
+async function deleteBookmarksWithUndo({ ids = [], keepIds = [] } = {}) {
+  let tree;
+  try {
+    tree = await chrome.bookmarks.getTree();
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+
+  const allBookmarks = flattenBookmarks(tree);
+  const byId = new Map(allBookmarks.map((b) => [String(b.id), b]));
+  const requested = (ids || []).map(String);
+  const { ids: allowedIds, skipped } = protectDuplicateGroups(tree, requested, keepIds);
+  const errors = [];
+  const targets = [];
+
+  for (const id of allowedIds) {
+    const bookmark = byId.get(id);
+    if (bookmark) {
+      targets.push(bookmark);
+    } else {
+      errors.push({ id, error: 'Marcador no encontrado' });
+    }
+  }
+
+  if (targets.length === 0) {
+    return { success: true, deleted: 0, errors, skipped };
+  }
+
+  const snapshot = {
+    id: `undo-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    timestamp: Date.now(),
+    items: targets.map((b) => ({
+      id: b.id,
+      title: b.rawTitle ?? b.title,
+      url: b.url,
+      parentId: b.parentId,
+      index: b.index,
+      folderPath: b.folderPath || [],
+    })),
+  };
+
+  try {
+    const stored = await chrome.storage.local.get(UNDO_STACK_KEY);
+    const stack = Array.isArray(stored[UNDO_STACK_KEY]) ? stored[UNDO_STACK_KEY] : [];
+    stack.push(snapshot);
+    await chrome.storage.local.set({ [UNDO_STACK_KEY]: stack.slice(-UNDO_LIMIT) });
+  } catch (err) {
+    // If the snapshot cannot be saved, delete nothing.
+    return {
+      success: false,
+      error: `No se pudo guardar el respaldo antes de eliminar: ${err.message}`,
+    };
+  }
+
+  let deleted = 0;
+  for (const item of snapshot.items) {
+    try {
+      await chrome.bookmarks.remove(item.id);
+      deleted++;
+    } catch (e) {
+      errors.push({ id: item.id, error: e.message });
+    }
+  }
+
+  return { success: true, deleted, errors, skipped };
+}
+
+function findFolderInTree(tree, folderId) {
+  const target = String(folderId);
+  let found = null;
+  function walk(node) {
+    if (found) return;
+    if (String(node.id) === target && Array.isArray(node.children)) {
+      found = node;
+      return;
+    }
+    if (node.children) {
+      for (const child of node.children) walk(child);
+    }
+  }
+  for (const root of tree) walk(root);
+  return found;
+}
+
+function findFolderByTitle(tree, title) {
+  let found = null;
+  function walk(node) {
+    if (found) return;
+    if (Array.isArray(node.children) && node.title === title) {
+      found = node;
+      return;
+    }
+    if (node.children) {
+      for (const child of node.children) walk(child);
+    }
+  }
+  for (const root of tree) walk(root);
+  return found;
+}
+
+async function ensureRecoveredFolder(tree) {
+  const existing = findFolderByTitle(tree, RECOVERED_FOLDER_TITLE);
+  if (existing) return existing.id;
+
+  const rootChildren = tree[0]?.children || [];
+  const parent = rootChildren.find((node) => String(node.id) === '2' && node.children)
+    || rootChildren.find((node) => node.children);
+  if (!parent) {
+    throw new Error('No se encontró una carpeta raíz para recuperar marcadores');
+  }
+  const created = await chrome.bookmarks.create({
+    parentId: parent.id,
+    title: RECOVERED_FOLDER_TITLE,
+  });
+  return created.id;
+}
+
+async function undoLastDeletion() {
+  let stack;
+  try {
+    const stored = await chrome.storage.local.get(UNDO_STACK_KEY);
+    stack = Array.isArray(stored[UNDO_STACK_KEY]) ? stored[UNDO_STACK_KEY] : [];
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+
+  if (stack.length === 0) {
+    return { success: false, error: 'No hay eliminaciones para deshacer' };
+  }
+
+  const entry = stack[stack.length - 1];
+  const remaining = stack.slice(0, -1);
+  let tree = await chrome.bookmarks.getTree();
+  const existingIds = new Set(flattenBookmarks(tree).map((b) => String(b.id)));
+  let recoveredFolderId = null;
+  let restored = 0;
+  const errors = [];
+
+  const items = [...(entry.items || [])].sort((a, b) => {
+    const parentCompare = String(a.parentId).localeCompare(String(b.parentId));
+    if (parentCompare !== 0) return parentCompare;
+    return (a.index ?? 0) - (b.index ?? 0);
+  });
+
+  for (const item of items) {
+    if (existingIds.has(String(item.id))) continue;
+
+    let parentId = String(item.parentId);
+    let index = item.index;
+    const parentFolder = findFolderInTree(tree, parentId);
+
+    if (!parentFolder) {
+      try {
+        if (!recoveredFolderId) {
+          recoveredFolderId = await ensureRecoveredFolder(tree);
+          tree = await chrome.bookmarks.getTree();
+        }
+        parentId = recoveredFolderId;
+        index = undefined;
+      } catch (err) {
+        errors.push({ id: item.id, error: err.message });
+        continue;
+      }
+    }
+
+    try {
+      const created = await chrome.bookmarks.create({
+        parentId,
+        title: item.title || '',
+        url: item.url,
+        ...(index !== undefined ? { index } : {}),
+      });
+      restored++;
+      existingIds.add(String(created.id));
+    } catch (err) {
+      // If the original folder disappeared meanwhile, fall back to the recovered folder.
+      if (parentFolder) {
+        try {
+          tree = await chrome.bookmarks.getTree();
+          if (!recoveredFolderId) {
+            recoveredFolderId = await ensureRecoveredFolder(tree);
+            tree = await chrome.bookmarks.getTree();
+          }
+          const created = await chrome.bookmarks.create({
+            parentId: recoveredFolderId,
+            title: item.title || '',
+            url: item.url,
+          });
+          restored++;
+          existingIds.add(String(created.id));
+          continue;
+        } catch (fallbackErr) {
+          errors.push({ id: item.id, error: fallbackErr.message });
+          continue;
+        }
+      }
+      errors.push({ id: item.id, error: err.message });
+    }
+  }
+
+  try {
+    await chrome.storage.local.set({ [UNDO_STACK_KEY]: remaining });
+  } catch (err) {
+    errors.push({ id: 'storage', error: err.message });
+  }
+
+  return { success: true, restored, errors };
 }
 
 // -----------------------------------------------------------
@@ -239,17 +486,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     case 'deleteBookmarks': {
       (async () => {
         try {
-          let deleted = 0;
-          const errors = [];
-          for (const id of message.ids) {
-            try {
-              await chrome.bookmarks.remove(id);
-              deleted++;
-            } catch (e) {
-              errors.push({ id, error: e.message });
-            }
-          }
-          sendResponse({ success: true, deleted, errors });
+          const result = await deleteBookmarksWithUndo({ ids: message.ids || [] });
+          sendResponse(result);
         } catch (err) {
           sendResponse({ success: false, error: err.message });
         }
@@ -258,27 +496,58 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
 
     case 'deleteDuplicates': {
-      // message.groups: array de { keepId, removeIds }
+      // message.groups: array of { keepId, removeIds }
       (async () => {
         try {
-          let deleted = 0;
-          const errors = [];
-          for (const group of message.groups) {
-            // Solo borramos los duplicados, no el que se conserva
-            for (const id of group.removeIds) {
-              try {
-                await chrome.bookmarks.remove(id);
-                deleted++;
-              } catch (e) {
-                errors.push({ id, error: e.message });
-              }
-            }
-          }
-          sendResponse({ success: true, deleted, errors });
+          const groups = message.groups || [];
+          const ids = groups.flatMap((group) => group.removeIds || []);
+          const keepIds = groups.map((group) => group.keepId).filter(Boolean);
+          const result = await deleteBookmarksWithUndo({ ids, keepIds });
+          sendResponse(result);
         } catch (err) {
           sendResponse({ success: false, error: err.message });
         }
       })();
+      return true;
+    }
+
+    case 'exportBackup': {
+      (async () => {
+        try {
+          const tree = await chrome.bookmarks.getTree();
+          const html = buildBookmarkBackupHtml(tree);
+          const stamp = new Date().toISOString().slice(0, 10);
+          sendResponse({
+            success: true,
+            html,
+            filename: `bookmark-scrub-backup-${stamp}.html`,
+          });
+        } catch (err) {
+          sendResponse({ success: false, error: err.message });
+        }
+      })();
+      return true;
+    }
+
+    case 'undoLastDeletion': {
+      (async () => {
+        try {
+          const result = await undoLastDeletion();
+          sendResponse(result);
+        } catch (err) {
+          sendResponse({ success: false, error: err.message });
+        }
+      })();
+      return true;
+    }
+
+    case 'getUndoStatus': {
+      chrome.storage.local.get(UNDO_STACK_KEY).then((data) => {
+        const stack = Array.isArray(data[UNDO_STACK_KEY]) ? data[UNDO_STACK_KEY] : [];
+        sendResponse({ success: true, canUndo: stack.length > 0, count: stack.length });
+      }).catch((err) => {
+        sendResponse({ success: false, error: err.message });
+      });
       return true;
     }
 

@@ -63,6 +63,8 @@ const dom = {
   btnScan: $('#btnScan'),
   btnScanEmpty: $('#btnScanEmpty'),
   btnCancel: $('#btnCancel'),
+  btnExport: $('#btnExport'),
+  btnUndo: $('#btnUndo'),
   statTotal: $('#statTotal'),
   statChecked: $('#statChecked'),
   statDead: $('#statDead'),
@@ -120,6 +122,7 @@ document.addEventListener('DOMContentLoaded', init);
 async function init() {
   bindEvents();
   await loadCachedResults();
+  await refreshUndoButton();
 }
 
 // ---- Sincronización al recuperar foco ----
@@ -201,6 +204,9 @@ function bindEvents() {
   dom.btnScan.addEventListener('click', startScan);
   dom.btnScanEmpty.addEventListener('click', startScan);
   dom.btnCancel.addEventListener('click', cancelScan);
+
+  if (dom.btnExport) dom.btnExport.addEventListener('click', exportBackup);
+  if (dom.btnUndo) dom.btnUndo.addEventListener('click', undoLastDeletion);
 
   // Open full tab (solo en popup, no en full.html)
   const openTabBtn = $('#btnOpenTab');
@@ -711,7 +717,7 @@ function confirmClean() {
   const count = state.selectedIds.size;
   if (count === 0) return;
 
-  dom.confirmText.textContent = `Se eliminarán ${count} marcador${count !== 1 ? 'es' : ''} de forma permanente. ¿Estás seguro?`;
+  dom.confirmText.textContent = `Se eliminarán ${count} marcador${count !== 1 ? 'es' : ''}. Podrás deshacerlo con «Deshacer». ¿Estás seguro?`;
   dom.confirmOverlay.style.display = 'flex';
 }
 
@@ -753,6 +759,7 @@ async function executeClean() {
       renderResults();
       renderAllBookmarks();
       updateSelection();
+      await refreshUndoButton();
 
       // Si no queda nada problemático, ocultar action bar
       if (state.results.filter(r => r.severity >= 1).length === 0) {
@@ -767,6 +774,73 @@ async function executeClean() {
 
   dom.btnClean.disabled = false;
   dom.btnClean.textContent = '🗑 Limpiar seleccionados';
+}
+
+// ---- Backup and undo ----
+async function exportBackup() {
+  if (!dom.btnExport) return;
+  dom.btnExport.disabled = true;
+  try {
+    const resp = await chrome.runtime.sendMessage({ action: 'exportBackup' });
+    if (!resp || !resp.success) {
+      showToast(`Error al exportar: ${resp?.error || 'respuesta inválida'}`, 'error');
+      return;
+    }
+    const blob = new Blob([resp.html], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = resp.filename || 'bookmark-scrub-backup.html';
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(url);
+    showToast('💾 Respaldo exportado.', 'success');
+  } catch (err) {
+    showToast(`Error al exportar: ${err.message}`, 'error');
+  } finally {
+    dom.btnExport.disabled = false;
+  }
+}
+
+async function refreshUndoButton() {
+  if (!dom.btnUndo) return;
+  try {
+    const resp = await chrome.runtime.sendMessage({ action: 'getUndoStatus' });
+    if (resp && resp.success) {
+      dom.btnUndo.disabled = !resp.canUndo;
+    }
+  } catch {
+    // Ignore status errors; the button remains as-is.
+  }
+}
+
+async function undoLastDeletion() {
+  if (!dom.btnUndo) return;
+  dom.btnUndo.disabled = true;
+  try {
+    const resp = await chrome.runtime.sendMessage({ action: 'undoLastDeletion' });
+    if (resp && resp.success) {
+      showToast(
+        `↩️ ${resp.restored} marcador${resp.restored !== 1 ? 'es' : ''} restaurado${resp.restored !== 1 ? 's' : ''}.`,
+        'success'
+      );
+      if (resp.errors && resp.errors.length > 0) {
+        console.warn('Errores al deshacer:', resp.errors);
+      }
+      const stats = await chrome.runtime.sendMessage({ action: 'getStats' });
+      if (stats && stats.success) {
+        state.totalBookmarks = stats.total;
+        dom.statTotal.textContent = stats.total.toLocaleString();
+      }
+    } else {
+      showToast(`Error: ${resp?.error || 'no se pudo deshacer'}`, 'error');
+    }
+  } catch (err) {
+    showToast(`Error al deshacer: ${err.message}`, 'error');
+  } finally {
+    await refreshUndoButton();
+  }
 }
 
 // ---- Tabs ----

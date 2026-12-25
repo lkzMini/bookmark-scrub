@@ -7,6 +7,8 @@ import {
   classifyFetchError,
   normalizeUrl,
   findDuplicates,
+  escapeHtml,
+  buildBookmarkBackupHtml,
 } from '../lib/logic.js';
 
 test('flattenBookmarks returns bookmarks with folder path', () => {
@@ -71,4 +73,38 @@ test('findDuplicates groups bookmarks by normalized URL', () => {
   assert.equal(groups.length, 1);
   assert.equal(groups[0].count, 2);
   assert.equal(groups[0].bookmarks[0].id, '1');
+});
+
+test('escapeHtml escapes special characters', () => {
+  assert.equal(escapeHtml(`<a href="x">&'`), '&lt;a href=&quot;x&quot;&gt;&amp;&#39;');
+});
+
+test('buildBookmarkBackupHtml produces importable HTML with escaped titles and URLs', () => {
+  const html = buildBookmarkBackupHtml([
+    {
+      id: '0',
+      title: '',
+      children: [
+        {
+          id: '1',
+          title: 'Docs & <More>',
+          dateAdded: 1700000000000,
+          children: [
+            {
+              id: '10',
+              title: 'A <script> "x"',
+              url: 'https://a.test/?x=1&y="2"',
+              dateAdded: 1700000000000,
+            },
+          ],
+        },
+      ],
+    },
+  ]);
+  assert.match(html, /^<!DOCTYPE NETSCAPE-Bookmark-file-1>/);
+  assert.match(html, /<H1>Bookmarks<\/H1>/);
+  assert.match(html, /Docs &amp; &lt;More&gt;/);
+  assert.match(html, /A &lt;script&gt; &quot;x&quot;/);
+  assert.match(html, /HREF="https:\/\/a\.test\/\?x=1&amp;y=&quot;2&quot;"/);
+  assert.match(html, /ADD_DATE="1700000000"/);
 });

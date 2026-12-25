@@ -12,6 +12,7 @@ import {
   formatDeleteResult,
   allBookmarksConfirmedDead,
   getDuplicateSelectionWarnings,
+  SCAN_SCHEMA_VERSION,
   buildBookmarkBackupHtml,
   isHttpUrl,
 } from '../lib/logic.js';
@@ -46,6 +47,11 @@ test('flattenBookmarks returns bookmarks with folder path', () => {
 
   const folders = extractFolders(tree);
   assert.deepEqual(folders.map((f) => f.id), ['1', '11']);
+});
+
+test('SCAN_SCHEMA_VERSION is a positive integer used to version stored results', () => {
+  assert.ok(Number.isInteger(SCAN_SCHEMA_VERSION));
+  assert.ok(SCAN_SCHEMA_VERSION >= 1);
 });
 
 test('classifyStatus ignores fragment-only differences when detecting redirects', () => {

@@ -17,6 +17,7 @@ import {
   findDuplicates,
   buildBookmarkBackupHtml,
   allBookmarksConfirmedDead,
+  SCAN_SCHEMA_VERSION,
 } from './lib/logic.js';
 
 const CONFIG = {
@@ -46,7 +47,23 @@ let scanState = {
   duplicates: [],
   currentBatch: 0,
   scanId: null,
+  schemaVersion: SCAN_SCHEMA_VERSION,
 };
+
+function emptyScanState() {
+  return {
+    status: 'idle',
+    queue: [],
+    nextIndex: 0,
+    total: 0,
+    checked: 0,
+    results: [],
+    duplicates: [],
+    currentBatch: 0,
+    scanId: null,
+    schemaVersion: SCAN_SCHEMA_VERSION,
+  };
+}
 
 let scanInitPromise = null;
 let scanRunPromise = null;
@@ -198,6 +215,7 @@ function protectDuplicateGroups(tree, requestedIds, keepIds = [], scanResults = 
 }
 
 async function deleteBookmarksWithUndoUnlocked({ ids = [], keepIds = [] } = {}) {
+  await ensureInitialized();
   let tree;
   try {
     tree = await chrome.bookmarks.getTree();
@@ -340,6 +358,7 @@ async function ensureRecoveredFolder(tree) {
 }
 
 async function undoLastDeletionUnlocked() {
+  await ensureInitialized();
   let stack;
   try {
     const stored = await chrome.storage.local.get(UNDO_STACK_KEY);
@@ -529,6 +548,7 @@ function snapshotScanState() {
     results: scanState.results,
     currentBatch: scanState.currentBatch,
     scanId: scanState.scanId,
+    schemaVersion: SCAN_SCHEMA_VERSION,
     timestamp: Date.now(),
   };
 }
@@ -542,6 +562,7 @@ async function saveCompletedScan(duplicates) {
     [SCAN_STATE_KEY]: snapshotScanState(),
     scrubScanResults: scanState.results,
     scrubScanMeta: {
+      schemaVersion: SCAN_SCHEMA_VERSION,
       total: scanState.total,
       checked: scanState.checked,
       completed: true,
@@ -601,6 +622,7 @@ async function updateScanDataAfterMutation({ removedIds = [], restoredResults = 
   const duplicates = findDuplicates(flattenBookmarks(tree));
   const meta = {
     ...(stored.scrubScanMeta || {}),
+    schemaVersion: SCAN_SCHEMA_VERSION,
     total: stored.scrubScanMeta?.total ?? scanState.total ?? newResults.length,
     checked: newResults.length,
     completed: stored.scrubScanMeta?.completed ?? (scanState.status === 'completed'),
@@ -616,6 +638,7 @@ async function updateScanDataAfterMutation({ removedIds = [], restoredResults = 
   if (savedState && typeof savedState === 'object') {
     updates[SCAN_STATE_KEY] = {
       ...savedState,
+      schemaVersion: SCAN_SCHEMA_VERSION,
       results: newResults,
       checked: newResults.length,
       total: savedState.total ?? newResults.length,
@@ -665,6 +688,39 @@ async function initializeScanState() {
     ]);
   } catch {
     return;
+  }
+
+  const hasAnyScanData = Boolean(
+    data[SCAN_STATE_KEY]
+    || data.scrubScanResults
+    || data.scrubScanMeta
+    || data.scrubDuplicates
+  );
+  if (hasAnyScanData) {
+    const state = data[SCAN_STATE_KEY];
+    const meta = data.scrubScanMeta;
+    const stateOk = !state || state.schemaVersion === SCAN_SCHEMA_VERSION;
+    const metaOk = !meta || meta.schemaVersion === SCAN_SCHEMA_VERSION;
+    const resultsOk = !data.scrubScanResults || meta?.schemaVersion === SCAN_SCHEMA_VERSION;
+    const duplicatesOk = !data.scrubDuplicates
+      || Boolean(meta && meta.schemaVersion === SCAN_SCHEMA_VERSION)
+      || Boolean(state && state.schemaVersion === SCAN_SCHEMA_VERSION);
+    if (!stateOk || !metaOk || !resultsOk || !duplicatesOk) {
+      // Old-format results are discarded. The undo stack is stored under a
+      // separate key and is intentionally left untouched.
+      scanState = emptyScanState();
+      try {
+        await chrome.storage.local.remove([
+          SCAN_STATE_KEY,
+          'scrubScanResults',
+          'scrubScanMeta',
+          'scrubDuplicates',
+        ]);
+      } catch {
+        // Keep the in-memory clean state even if removal fails.
+      }
+      return;
+    }
   }
 
   if (data[SCAN_STATE_KEY]) {
@@ -1108,11 +1164,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
 
     case 'getDuplicates': {
-      chrome.storage.local.get('scrubDuplicates').then((data) => {
-        sendResponse({ success: true, duplicates: data.scrubDuplicates || [] });
-      }).catch((err) => {
-        sendResponse({ success: false, error: err.message });
-      });
+      (async () => {
+        try {
+          await ensureInitialized();
+          const data = await chrome.storage.local.get('scrubDuplicates');
+          sendResponse({ success: true, duplicates: data.scrubDuplicates || [] });
+        } catch (err) {
+          sendResponse({ success: false, error: err.message });
+        }
+      })();
       return true;
     }
   }

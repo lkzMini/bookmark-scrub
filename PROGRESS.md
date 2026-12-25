@@ -78,3 +78,8 @@
 - [x] `classifyStatus` compares URLs with `stripFragment`, so fragment-only differences are not reported as redirects.
 - [x] Tests: `classifyStatus ignores fragment-only differences when detecting redirects`, `scan does not report a redirect when only the fragment differs`.
 
+### 8. Old results
+- [x] Stored scan state, results and metadata include `SCAN_SCHEMA_VERSION`; old-version or unversioned scan data is removed on startup while `scrubUndoStack` is preserved.
+- [x] `getDuplicates`, deletions and undos initialize first so stale results can never authorize an action.
+- [x] Tests: `old-version scan results are discarded on startup while undo history is kept`, `old-version scan state is discarded without touching undo history`, `current-version scan results are kept on startup`, `SCAN_SCHEMA_VERSION is a positive integer used to version stored results`.
+

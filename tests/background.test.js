@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createFakeChrome } from './fake-chrome.js';
 import { loadBackground, setOnline } from './helpers.js';
+import { SCAN_SCHEMA_VERSION } from '../lib/logic.js';
 
 function makeTree(barChildren, otherChildren = []) {
   return [
@@ -524,6 +525,7 @@ test('all-dead duplicate group can be fully deleted with stored scan confirmatio
         { bookmarkId: '10', type: 'not_found' },
         { bookmarkId: '11', type: 'gone' },
       ],
+      scrubScanMeta: { schemaVersion: SCAN_SCHEMA_VERSION, total: 2, checked: 2, completed: true },
     },
   });
   await loadBackground(fake);
@@ -563,7 +565,12 @@ test('duplicate protection keeps one copy unless stored results confirm all dead
   ];
 
   for (const testCase of cases) {
-    const storage = testCase.results ? { scrubScanResults: testCase.results } : {};
+    const storage = testCase.results
+      ? {
+        scrubScanResults: testCase.results,
+        scrubScanMeta: { schemaVersion: SCAN_SCHEMA_VERSION, total: 2, checked: 2, completed: true },
+      }
+      : {};
     const fake = createFakeChrome({
       tree: makeTree([
         { id: '10', title: 'A', url: 'https://dup.test/' },
@@ -716,6 +723,101 @@ test('scan does not report a redirect when only the fragment differs', async () 
     return p.completed ? p : null;
   });
   assert.equal(progress.results[0].type, 'ok');
+});
+
+test('old-version scan results are discarded on startup while undo history is kept', async () => {
+  const fake = createFakeChrome({
+    tree: makeTree([
+      { id: '10', title: 'A', url: 'https://a.test/' },
+      { id: '11', title: 'B', url: 'https://b.test/' },
+    ]),
+    storage: {
+      scrubScanResults: [
+        { bookmarkId: '10', type: 'not_found', url: 'https://a.test/' },
+      ],
+      scrubScanMeta: { total: 2, checked: 1, completed: true },
+      scrubDuplicates: [
+        { normalizedUrl: 'https://a.test/', count: 2, bookmarks: [{ id: '10' }, { id: '11' }] },
+      ],
+      scrubUndoStack: [
+        {
+          id: 'undo-old',
+          timestamp: 1,
+          items: [
+            { id: '9', title: 'Old', url: 'https://old.test/', parentId: '1', index: 0 },
+          ],
+        },
+      ],
+    },
+  });
+  await loadBackground(fake);
+
+  const progress = await fake.__dispatchMessage({ action: 'getScanProgress' });
+  assert.equal(progress.completed, false);
+  assert.equal(progress.status, 'idle');
+  assert.deepEqual(progress.results, []);
+  const dupes = await fake.__dispatchMessage({ action: 'getDuplicates' });
+  assert.deepEqual(dupes.duplicates, []);
+  const undo = await fake.__dispatchMessage({ action: 'getUndoStatus' });
+  assert.equal(undo.canUndo, true);
+  assert.equal(undo.count, 1);
+  const stored = fake.__storageObject();
+  assert.equal(stored.scrubScanResults, undefined);
+  assert.equal(stored.scrubScanMeta, undefined);
+  assert.equal(stored.scrubDuplicates, undefined);
+  assert.equal(stored.scrubUndoStack.length, 1);
+  assert.equal(stored.scrubUndoStack[0].items[0].url, 'https://old.test/');
+});
+
+test('old-version scan state is discarded without touching undo history', async () => {
+  const fake = createFakeChrome({
+    tree: makeTree([{ id: '10', title: 'A', url: 'https://a.test/' }]),
+    storage: {
+      scrubScanState: {
+        status: 'completed',
+        queue: [],
+        nextIndex: 1,
+        total: 1,
+        checked: 1,
+        results: [{ bookmarkId: '10', type: 'not_found' }],
+        currentBatch: 1,
+        scanId: 'old-scan',
+      },
+      scrubUndoStack: [
+        { id: 'undo-1', timestamp: 1, items: [{ id: '9', title: 'Old', url: 'https://old.test/', parentId: '1', index: 0 }] },
+      ],
+    },
+  });
+  await loadBackground(fake);
+
+  const progress = await fake.__dispatchMessage({ action: 'getScanProgress' });
+  assert.equal(progress.status, 'idle');
+  assert.deepEqual(progress.results, []);
+  const stored = fake.__storageObject();
+  assert.equal(stored.scrubScanState, undefined);
+  assert.equal(stored.scrubUndoStack.length, 1);
+});
+
+test('current-version scan results are kept on startup', async () => {
+  const fake = createFakeChrome({
+    tree: makeTree([{ id: '10', title: 'A', url: 'https://a.test/' }]),
+    storage: {
+      scrubScanResults: [{ bookmarkId: '10', type: 'not_found', url: 'https://a.test/' }],
+      scrubScanMeta: {
+        schemaVersion: SCAN_SCHEMA_VERSION,
+        total: 1,
+        checked: 1,
+        completed: true,
+      },
+      scrubDuplicates: [],
+    },
+  });
+  await loadBackground(fake);
+
+  const progress = await fake.__dispatchMessage({ action: 'getScanProgress' });
+  assert.equal(progress.completed, true);
+  assert.equal(progress.results.length, 1);
+  assert.equal(progress.results[0].type, 'not_found');
 });
 
 test('HEAD 404 confirmed by GET 200 is OK, with credentials omit and body cancelled', async () => {
@@ -941,6 +1043,7 @@ test('scan resumes after a service worker restart using saved state and alarm', 
     { id: '11', parentId: '1', title: 'B', url: 'https://b.test/', path: ['Bookmarks bar', 'B'] },
   ];
   const savedState = {
+    schemaVersion: SCAN_SCHEMA_VERSION,
     status: 'running',
     queue,
     nextIndex: 1,
@@ -1027,6 +1130,7 @@ test('duplicate alarm resumes do not start two scan loops', async () => {
     tree: makeTree([{ id: '10', title: 'A', url: 'https://a.test/' }]),
     storage: {
       scrubScanState: {
+        schemaVersion: SCAN_SCHEMA_VERSION,
         status: 'paused',
         queue,
         nextIndex: 0,

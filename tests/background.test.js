@@ -1188,6 +1188,227 @@ test('bookmarks deleted during the scan are ignored in results', async () => {
   assert.equal(done.results[0].bookmarkId, '10');
 });
 
+test('exact reproduction: undo and delete during a new scan are rejected and results stay consistent', async () => {
+  const fake = createFakeChrome({
+    tree: makeTree([
+      { id: '10', title: 'Dead', url: 'https://dead.test/' },
+      { id: '11', title: 'Live 1', url: 'https://live1.test/' },
+      { id: '12', title: 'Live 2', url: 'https://live2.test/' },
+      { id: '13', title: 'Live 3', url: 'https://live3.test/' },
+    ]),
+  });
+  let gate = null;
+  let release = null;
+  const fetchMock = async (url) => {
+    if (url === 'https://dead.test/') return mockResponse(404, url);
+    if (gate) await gate;
+    return mockResponse(200, url);
+  };
+  await loadBackground(fake, { fetch: fetchMock, online: true });
+  await fake.__dispatchMessage({ action: 'startScan' });
+  await waitFor(async () => {
+    const p = await fake.__dispatchMessage({ action: 'getScanProgress' });
+    return p.completed ? p : null;
+  });
+
+  const firstDelete = await fake.__dispatchMessage({ action: 'deleteBookmarks', ids: ['10'] });
+  assert.equal(firstDelete.success, true);
+  assert.equal(fake.__storageObject().scrubUndoStack.length, 1);
+
+  gate = new Promise((resolve) => { release = resolve; });
+  const secondStart = await fake.__dispatchMessage({ action: 'startScan' });
+  assert.equal(secondStart.success, true);
+  await waitFor(async () => {
+    const p = await fake.__dispatchMessage({ action: 'getScanProgress' });
+    return p.running ? p : null;
+  });
+
+  const cleared = fake.__storageObject();
+  assert.deepEqual(cleared.scrubScanResults || [], []);
+  assert.deepEqual(cleared.scrubDuplicates || [], []);
+  assert.equal(cleared.scrubScanMeta?.completed, false);
+
+  const undo = await fake.__dispatchMessage({ action: 'undoLastDeletion' });
+  assert.equal(undo.success, false);
+  assert.match(undo.error, /No se puede deshacer.*escaneo/i);
+
+  const deleteDuringScan = await fake.__dispatchMessage({ action: 'deleteBookmarks', ids: ['11'] });
+  assert.equal(deleteDuringScan.success, false);
+  assert.match(deleteDuringScan.error, /No se puede eliminar.*escaneo/i);
+
+  assert.equal(fake.__bookmarks().some((b) => b.id === '10'), false);
+  assert.equal(fake.__bookmarks().some((b) => b.id === '11'), true);
+  assert.equal(fake.__storageObject().scrubUndoStack.length, 1);
+
+  release();
+  const done = await waitFor(async () => {
+    const p = await fake.__dispatchMessage({ action: 'getScanProgress' });
+    return p.completed ? p : null;
+  });
+  assert.equal(done.total, 3);
+  assert.equal(done.checked, 3);
+  assert.equal(done.results.length, 3);
+  assert.equal(new Set(done.results.map((r) => r.bookmarkId)).size, 3);
+  assert.deepEqual(done.results.map((r) => r.bookmarkId).sort(), ['11', '12', '13']);
+  assert.ok(done.results.every((r) => r.type === 'ok'));
+});
+
+test('undo is rejected while a paused scan exists', async () => {
+  const fake = createFakeChrome({
+    tree: makeTree([
+      { id: '10', title: 'A', url: 'https://a.test/' },
+      { id: '11', title: 'B', url: 'https://b.test/' },
+    ]),
+  });
+  const fetchMock = async (url) => mockResponse(200, url);
+  await loadBackground(fake, { fetch: fetchMock, online: true });
+  await fake.__dispatchMessage({ action: 'deleteBookmarks', ids: ['11'] });
+
+  setOnline(false);
+  await fake.__dispatchMessage({ action: 'startScan' });
+  await waitFor(async () => {
+    const p = await fake.__dispatchMessage({ action: 'getScanProgress' });
+    return p.paused ? p : null;
+  });
+
+  const undo = await fake.__dispatchMessage({ action: 'undoLastDeletion' });
+  assert.equal(undo.success, false);
+  assert.match(undo.error, /No se puede deshacer.*escaneo/i);
+  const del = await fake.__dispatchMessage({ action: 'deleteBookmarks', ids: ['10'] });
+  assert.equal(del.success, false);
+  assert.match(del.error, /No se puede eliminar.*escaneo/i);
+  assert.equal(fake.__storageObject().scrubUndoStack.length, 1);
+});
+
+test('delete and undo work after cancelling a running scan', async () => {
+  const fake = createFakeChrome({
+    tree: makeTree([
+      { id: '10', title: 'A', url: 'https://a.test/' },
+      { id: '11', title: 'B', url: 'https://b.test/' },
+    ]),
+  });
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const fetchMock = async (url) => {
+    await gate;
+    return mockResponse(200, url);
+  };
+  await loadBackground(fake, { fetch: fetchMock, online: true });
+  await fake.__dispatchMessage({ action: 'startScan' });
+  await waitFor(async () => {
+    const p = await fake.__dispatchMessage({ action: 'getScanProgress' });
+    return p.running ? p : null;
+  });
+
+  const cancel = await fake.__dispatchMessage({ action: 'cancelScan' });
+  assert.equal(cancel.success, true);
+  release();
+
+  const del = await fake.__dispatchMessage({ action: 'deleteBookmarks', ids: ['10'] });
+  assert.equal(del.success, true);
+  assert.deepEqual(del.deletedIds, ['10']);
+  assert.equal(fake.__bookmarks().some((b) => b.id === '10'), false);
+
+  const undo = await fake.__dispatchMessage({ action: 'undoLastDeletion' });
+  assert.equal(undo.success, true);
+  assert.equal(undo.restored, 1);
+  assert.equal(fake.__bookmarks().some((b) => b.url === 'https://a.test/'), true);
+});
+
+test('starting a scan waits for a deletion in progress to finish', async () => {
+  const fake = createFakeChrome({
+    tree: makeTree([
+      { id: '10', title: 'A', url: 'https://a.test/' },
+      { id: '11', title: 'B', url: 'https://b.test/' },
+    ]),
+  });
+  let fetchCount = 0;
+  const fetchMock = async (url) => {
+    fetchCount++;
+    return mockResponse(200, url);
+  };
+  await loadBackground(fake, { fetch: fetchMock, online: true });
+
+  const originalRemove = fake.bookmarks.remove.bind(fake.bookmarks);
+  let removeStarted = false;
+  let releaseRemove;
+  const removeGate = new Promise((resolve) => { releaseRemove = resolve; });
+  fake.bookmarks.remove = async (id) => {
+    removeStarted = true;
+    await removeGate;
+    return originalRemove(id);
+  };
+
+  const deletePromise = fake.__dispatchMessage({ action: 'deleteBookmarks', ids: ['11'] });
+  await waitFor(() => (removeStarted ? true : null));
+  let scanResolved = false;
+  const scanPromise = fake.__dispatchMessage({ action: 'startScan' }).then((response) => {
+    scanResolved = true;
+    return response;
+  });
+
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  assert.equal(scanResolved, false);
+  assert.equal(fetchCount, 0);
+
+  releaseRemove();
+  const [del, scan] = await Promise.all([deletePromise, scanPromise]);
+  assert.equal(del.success, true);
+  assert.equal(scan.success, true);
+  const done = await waitFor(async () => {
+    const p = await fake.__dispatchMessage({ action: 'getScanProgress' });
+    return p.completed ? p : null;
+  });
+  assert.deepEqual(done.results.map((r) => r.bookmarkId), ['10']);
+});
+
+test('stored scan results never keep more than one result per bookmark ID', async () => {
+  const duplicateResults = [
+    { bookmarkId: '10', url: 'https://a.test/', type: 'not_found', severity: 3 },
+    { bookmarkId: '10', url: 'https://a.test/', type: 'ok', severity: 0 },
+    { bookmarkId: '11', url: 'https://b.test/', type: 'ok', severity: 0 },
+  ];
+  const fake = createFakeChrome({
+    tree: makeTree([
+      { id: '10', title: 'A', url: 'https://a.test/' },
+      { id: '11', title: 'B', url: 'https://b.test/' },
+    ]),
+    storage: {
+      scrubScanState: {
+        schemaVersion: SCAN_SCHEMA_VERSION,
+        status: 'completed',
+        queue: [],
+        nextIndex: 2,
+        total: 2,
+        checked: 3,
+        results: duplicateResults,
+        currentBatch: 1,
+        scanId: 'dup-results',
+      },
+      scrubScanResults: duplicateResults,
+      scrubScanMeta: {
+        schemaVersion: SCAN_SCHEMA_VERSION,
+        total: 2,
+        checked: 3,
+        completed: true,
+      },
+      scrubDuplicates: [],
+    },
+  });
+  await loadBackground(fake);
+
+  const progress = await fake.__dispatchMessage({ action: 'getScanProgress' });
+  assert.equal(progress.results.length, 2);
+  assert.deepEqual(progress.results.map((r) => r.bookmarkId).sort(), ['10', '11']);
+  assert.equal(progress.checked, 2);
+
+  const stored = fake.__storageObject();
+  assert.equal(stored.scrubScanResults.length, 2);
+  assert.equal(new Set(stored.scrubScanResults.map((r) => r.bookmarkId)).size, 2);
+  assert.equal(stored.scrubScanState.results.length, 2);
+  assert.equal(stored.scrubScanState.checked, 2);
+});
+
 test('queue, progress and results are persisted after each batch', async () => {
   const children = [];
   for (let i = 0; i < 9; i++) {

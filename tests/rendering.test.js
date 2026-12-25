@@ -65,6 +65,42 @@ test('quick select buttons for errors and redirects are removed', async () => {
   assert.doesNotMatch(source, /btnSelectErrors|btnSelectRedirects/);
 });
 
+test('loading completed results hides empty state and shows action bar', async () => {
+  const source = await readFile(new URL('../popup.js', import.meta.url), 'utf8');
+  const start = source.indexOf('async function loadCachedResults()');
+  assert.ok(start >= 0);
+  const end = source.indexOf('// ---- Scanning ----', start);
+  const block = source.slice(start, end);
+
+  const completedStart = block.indexOf('if (progress.completed && progress.results.length > 0)');
+  const runningStart = block.indexOf('if (progress.running || progress.paused)');
+  assert.ok(completedStart >= 0 && runningStart > completedStart);
+  const completedBlock = block.slice(completedStart, runningStart);
+  assert.match(completedBlock, /dom\.emptyState\.style\.display = 'none'/);
+  assert.match(completedBlock, /dom\.actionBar\.style\.display = 'flex'/);
+
+  const emptyBranch = block.slice(block.indexOf('// No previous data'));
+  assert.match(emptyBranch, /dom\.emptyState\.style\.display = 'flex'/);
+  assert.match(emptyBranch, /dom\.actionBar\.style\.display = 'none'/);
+
+  for (const file of ['popup.html', 'full.html']) {
+    const html = await readFile(new URL(`../${file}`, import.meta.url), 'utf8');
+    assert.match(html, /id="empty-state"/);
+    assert.match(html, /id="action-bar"[^>]*style="display:none"/);
+  }
+});
+
+test('delete and undo buttons are locked while a scan is running or paused', async () => {
+  const source = await readFile(new URL('../popup.js', import.meta.url), 'utf8');
+  assert.match(source, /function isScanActive\(\)/);
+  assert.match(source, /dom\.btnUndo\.disabled = true/);
+  assert.match(source, /dom\.btnCleanDupes\.disabled = locked/);
+  assert.match(source, /dom\.btnClean\.disabled = locked \|\| state\.selectedIds\.size === 0/);
+  assert.match(source, /refreshUndoButton[\s\S]*isScanActive\(\)/);
+  assert.match(source, /handleComplete[\s\S]*updateScanActionLock\(\)/);
+  assert.match(source, /cancelScan[\s\S]*updateScanActionLock\(\)/);
+});
+
 test('popup.js only sets href on elements that passed the http/https check', async () => {
   const source = await readFile(new URL('../popup.js', import.meta.url), 'utf8');
   assert.match(source, /import \{[^}]*isHttpUrl[^}]*\} from '\.\/lib\/logic\.js';/);

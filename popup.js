@@ -129,6 +129,23 @@ const dom = {
 // ---- Initialization ----
 document.addEventListener('DOMContentLoaded', init);
 
+function isScanActive() {
+  return state.scanRunning || state.scanPaused;
+}
+
+function updateScanActionLock() {
+  const locked = isScanActive();
+  if (dom.btnUndo) {
+    if (locked) {
+      dom.btnUndo.disabled = true;
+    } else {
+      refreshUndoButton();
+    }
+  }
+  if (dom.btnCleanDupes) dom.btnCleanDupes.disabled = locked;
+  dom.btnClean.disabled = locked || state.selectedIds.size === 0;
+}
+
 async function init() {
   bindEvents();
   await loadCachedResults();
@@ -165,6 +182,7 @@ async function syncWithBackground() {
     dom.emptyState.style.display = 'none';
     dom.loadingState.style.display = 'none';
     dom.actionBar.style.display = 'flex';
+    updateScanActionLock();
     startPollTimer();
   }
 
@@ -181,6 +199,7 @@ async function syncWithBackground() {
     dom.btnScan.style.display = 'inline-flex';
     dom.btnCancel.style.display = 'none';
     stopPollTimer();
+    updateScanActionLock();
 
     const dupeResp = await chrome.runtime.sendMessage({ action: 'getDuplicates' });
     if (dupeResp.success) state.duplicates = dupeResp.duplicates || [];
@@ -332,6 +351,9 @@ async function loadCachedResults() {
 
       dom.btnScan.textContent = 'Volver a escanear';
       dom.loadingState.style.display = 'none';
+      dom.emptyState.style.display = 'none';
+      dom.actionBar.style.display = 'flex';
+      updateScanActionLock();
       return;
     }
 
@@ -366,6 +388,7 @@ async function loadCachedResults() {
         renderAllBookmarks();
       }
 
+      updateScanActionLock();
       startPollTimer();
       return;
     }
@@ -373,11 +396,14 @@ async function loadCachedResults() {
     // No previous data - show empty state
     dom.loadingState.style.display = 'none';
     dom.emptyState.style.display = 'flex';
+    dom.actionBar.style.display = 'none';
+    updateScanActionLock();
 
   } catch (err) {
     console.error('Error al cargar datos:', err);
     dom.loadingState.style.display = 'none';
     dom.emptyState.style.display = 'flex';
+    dom.actionBar.style.display = 'none';
   }
 }
 
@@ -398,6 +424,7 @@ async function startScan() {
 
   dom.progressFill.style.width = '0%';
   dom.progressLabel.textContent = 'Iniciando escaneo...';
+  updateScanActionLock();
 
   // Clear lists
   clearLists();
@@ -406,6 +433,8 @@ async function startScan() {
 
   if (!resp.success) {
     showToast(resp.error || 'Error al iniciar el escaneo', 'error');
+    state.scanRunning = false;
+    state.scanPaused = false;
     resetUI();
     return;
   }
@@ -423,6 +452,7 @@ async function cancelScan() {
   stopPollTimer();
   showToast('Escaneo cancelado', '');
   resetUI();
+  updateScanActionLock();
 }
 
 // ---- Progress messages (from service worker) ----
@@ -517,6 +547,7 @@ async function handleComplete(msg) {
   dom.btnScan.textContent = 'Volver a escanear';
   dom.btnScan.style.display = 'inline-flex';
   dom.btnCancel.style.display = 'none';
+  updateScanActionLock();
 
   stopPollTimer();
 
@@ -791,7 +822,9 @@ function updateSelection() {
   });
 
   dom.selectedCount.textContent = state.selectedIds.size.toLocaleString();
-  dom.btnClean.disabled = state.selectedIds.size === 0;
+  const locked = isScanActive();
+  dom.btnClean.disabled = locked || state.selectedIds.size === 0;
+  if (dom.btnCleanDupes) dom.btnCleanDupes.disabled = locked;
 }
 
 function toggleSelectAll(section, checked) {
@@ -925,6 +958,10 @@ async function exportBackup() {
 
 async function refreshUndoButton() {
   if (!dom.btnUndo) return;
+  if (isScanActive()) {
+    dom.btnUndo.disabled = true;
+    return;
+  }
   try {
     const resp = await chrome.runtime.sendMessage({ action: 'getUndoStatus' });
     if (resp && resp.success) {
@@ -981,6 +1018,7 @@ function resetUI() {
   dom.btnCancel.style.display = 'none';
   dom.progressContainer.style.display = 'none';
   dom.btnScan.textContent = state.scanCompleted ? 'Volver a escanear' : 'Escanear todo';
+  updateScanActionLock();
 }
 
 function showToast(msg, type = '') {

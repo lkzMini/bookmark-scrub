@@ -85,6 +85,19 @@ function enqueueOperation(task) {
   return run;
 }
 
+function isScanRunningOrPaused() {
+  return scanState.status === 'running' || scanState.status === 'paused';
+}
+
+function dedupeResultsById(results) {
+  const byId = new Map();
+  for (const result of Array.isArray(results) ? results : []) {
+    if (!result || result.bookmarkId == null) continue;
+    byId.set(String(result.bookmarkId), result);
+  }
+  return [...byId.values()];
+}
+
 class OfflineError extends Error {
   constructor() {
     super('Offline');
@@ -216,6 +229,12 @@ function protectDuplicateGroups(tree, requestedIds, keepIds = [], scanResults = 
 
 async function deleteBookmarksWithUndoUnlocked({ ids = [], keepIds = [] } = {}) {
   await ensureInitialized();
+  if (isScanRunningOrPaused()) {
+    return {
+      success: false,
+      error: 'No se puede eliminar mientras hay un escaneo en curso o pausado',
+    };
+  }
   let tree;
   try {
     tree = await chrome.bookmarks.getTree();
@@ -359,6 +378,12 @@ async function ensureRecoveredFolder(tree) {
 
 async function undoLastDeletionUnlocked() {
   await ensureInitialized();
+  if (isScanRunningOrPaused()) {
+    return {
+      success: false,
+      error: 'No se puede deshacer mientras hay un escaneo en curso o pausado',
+    };
+  }
   let stack;
   try {
     const stored = await chrome.storage.local.get(UNDO_STACK_KEY);
@@ -744,6 +769,29 @@ async function initializeScanState() {
     scanState.duplicates = data.scrubDuplicates;
   }
 
+  // Never keep more than one result per bookmark id.
+  const dedupedResults = dedupeResultsById(scanState.results);
+  if (dedupedResults.length !== scanState.results.length) {
+    scanState.results = dedupedResults;
+    scanState.checked = dedupedResults.length;
+    try {
+      const updates = {
+        [SCAN_STATE_KEY]: snapshotScanState(),
+        scrubScanResults: dedupedResults,
+      };
+      if (data.scrubScanMeta) {
+        updates.scrubScanMeta = {
+          ...data.scrubScanMeta,
+          schemaVersion: SCAN_SCHEMA_VERSION,
+          checked: dedupedResults.length,
+        };
+      }
+      await chrome.storage.local.set(updates);
+    } catch {
+      // Keep the deduplicated in-memory results even if persistence fails.
+    }
+  }
+
   // A worker that died mid-scan leaves status "running". Treat it as paused
   // so an alarm or the popup can resume it from the saved batch.
   if (scanState.status === 'running') {
@@ -838,7 +886,7 @@ async function runScanLoop() {
       }
       if (scanState.status !== 'running') return;
 
-      scanState.results.push(...batchResults);
+      scanState.results = dedupeResultsById([...scanState.results, ...batchResults]);
       scanState.nextIndex += batch.length;
       scanState.checked = scanState.nextIndex;
       scanState.currentBatch += 1;
@@ -902,8 +950,9 @@ async function runScanLoop() {
   }
 }
 
-async function startScan(bookmarkIds) {
-  return withScanControl(async () => {
+function startScan(bookmarkIds) {
+  // Serialize scan startup with deletions and undos so they never overlap.
+  return enqueueOperation(() => withScanControl(async () => {
     await ensureInitialized();
     if (scanRunPromise || scanState.status === 'running' || scanState.status === 'paused') {
       return { success: false, error: 'Ya hay un escaneo en curso o pausado' };
@@ -937,7 +986,21 @@ async function startScan(bookmarkIds) {
     };
 
     try {
-      await saveScanState();
+      // Clear the previous scan's stored data so it can never be mixed with
+      // the new scan or used as proof that a bookmark is dead.
+      await chrome.storage.local.set({
+        [SCAN_STATE_KEY]: snapshotScanState(),
+        scrubScanResults: [],
+        scrubScanMeta: {
+          schemaVersion: SCAN_SCHEMA_VERSION,
+          total: bookmarks.length,
+          checked: 0,
+          completed: false,
+          paused: false,
+          timestamp: Date.now(),
+        },
+        scrubDuplicates: [],
+      });
     } catch (err) {
       scanState.status = 'idle';
       return { success: false, error: err.message };
@@ -946,7 +1009,7 @@ async function startScan(bookmarkIds) {
     await ensureResumeAlarm();
     startScanLoop();
     return { success: true, total: bookmarks.length };
-  });
+  }));
 }
 
 async function cancelScan() {

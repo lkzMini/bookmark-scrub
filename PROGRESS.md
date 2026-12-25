@@ -89,3 +89,16 @@
 - [x] Removed the "Seleccionar errores" and "Seleccionar redirecciones" quick buttons and their event bindings from both pages.
 - [x] Tests: `popup fits Chrome 800x600 limit without horizontal scrolling`, `toast does not cover the bottom action buttons`, `quick select buttons for errors and redirects are removed`.
 
+### 10. Delete or undo during a scan corrupts results
+- [x] Background rejects deletions and undos with a clear Spanish error while a scan is running or paused.
+- [x] Starting a scan is serialized with deletions and undos through the same operation queue, so they can never overlap.
+- [x] Starting a new scan clears stored results, metadata and duplicates from the previous scan so they cannot be mixed or used as proof that a link is dead.
+- [x] Stored and in-memory results are deduplicated by bookmark id on startup and while appending scan batches.
+- [x] UI disables delete and undo buttons while a scan is running or paused, and re-enables them when it completes or is cancelled.
+- [x] Tests: `exact reproduction: undo and delete during a new scan are rejected and results stay consistent`, `undo is rejected while a paused scan exists`, `delete and undo work after cancelling a running scan`, `starting a scan waits for a deletion in progress to finish`, `stored scan results never keep more than one result per bookmark ID`, `delete and undo buttons are locked while a scan is running or paused`.
+
+### 11. Reopening hides the results
+- [x] `loadCachedResults` hides `#empty-state` and shows `#action-bar` when a completed scan with results is loaded.
+- [x] With no previous scan, `#empty-state` stays visible and `#action-bar` stays hidden in both `popup.html` and `full.html`.
+- [x] Tests: `loading completed results hides empty state and shows action bar`.
+

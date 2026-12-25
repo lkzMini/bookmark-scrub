@@ -584,6 +584,108 @@ test('duplicate protection keeps one copy unless stored results confirm all dead
   }
 });
 
+test('deleting bookmarks updates stored results, meta and duplicate groups', async () => {
+  const fake = createFakeChrome({
+    tree: makeTree([
+      { id: '10', title: 'A', url: 'https://a.test/' },
+      { id: '11', title: 'B', url: 'https://b.test/' },
+      { id: '12', title: 'C', url: 'https://b.test/' },
+    ]),
+  });
+  const fetchMock = async (url) => {
+    if (url === 'https://a.test/') return mockResponse(404, url);
+    return mockResponse(200, url);
+  };
+  await loadBackground(fake, { fetch: fetchMock, online: true });
+  await fake.__dispatchMessage({ action: 'startScan' });
+  await waitFor(async () => {
+    const p = await fake.__dispatchMessage({ action: 'getScanProgress' });
+    return p.completed ? p : null;
+  });
+
+  const del = await fake.__dispatchMessage({ action: 'deleteBookmarks', ids: ['10'] });
+  assert.equal(del.success, true);
+  assert.deepEqual(del.deletedIds, ['10']);
+
+  let stored = fake.__storageObject();
+  assert.deepEqual(stored.scrubScanResults.map((r) => r.bookmarkId).sort(), ['11', '12']);
+  assert.deepEqual(stored.scrubScanState.results.map((r) => r.bookmarkId).sort(), ['11', '12']);
+  assert.equal(stored.scrubScanMeta.checked, 2);
+  assert.equal(stored.scrubDuplicates.length, 1);
+  assert.deepEqual(stored.scrubDuplicates[0].bookmarks.map((b) => b.id).sort(), ['11', '12']);
+  let progress = await fake.__dispatchMessage({ action: 'getScanProgress' });
+  assert.deepEqual(progress.results.map((r) => r.bookmarkId).sort(), ['11', '12']);
+
+  const del2 = await fake.__dispatchMessage({ action: 'deleteBookmarks', ids: ['12'] });
+  assert.deepEqual(del2.deletedIds, ['12']);
+  stored = fake.__storageObject();
+  assert.deepEqual(stored.scrubScanResults.map((r) => r.bookmarkId), ['11']);
+  assert.deepEqual(stored.scrubDuplicates, []);
+  const dupes = await fake.__dispatchMessage({ action: 'getDuplicates' });
+  assert.deepEqual(dupes.duplicates, []);
+});
+
+test('undo maps restored bookmarks to previous results with new ids and persists across reopen', async () => {
+  const fake = createFakeChrome({
+    tree: makeTree([
+      { id: '10', title: 'A', url: 'https://a.test/' },
+      { id: '11', title: 'B', url: 'https://b.test/' },
+      { id: '12', title: 'C', url: 'https://b.test/' },
+    ]),
+  });
+  const fetchMock = async (url) => {
+    if (url === 'https://a.test/') return mockResponse(404, url);
+    return mockResponse(200, url);
+  };
+  await loadBackground(fake, { fetch: fetchMock, online: true });
+  await fake.__dispatchMessage({ action: 'startScan' });
+  await waitFor(async () => {
+    const p = await fake.__dispatchMessage({ action: 'getScanProgress' });
+    return p.completed ? p : null;
+  });
+
+  const del = await fake.__dispatchMessage({ action: 'deleteBookmarks', ids: ['10', '12'] });
+  assert.deepEqual([...del.deletedIds].sort(), ['10', '12']);
+  let progress = await fake.__dispatchMessage({ action: 'getScanProgress' });
+  assert.deepEqual(progress.results.map((r) => r.bookmarkId), ['11']);
+  assert.deepEqual(fake.__storageObject().scrubDuplicates, []);
+
+  const undo = await fake.__dispatchMessage({ action: 'undoLastDeletion' });
+  assert.equal(undo.success, true);
+  assert.equal(undo.restored, 2);
+  assert.equal(undo.restoredItems.length, 2);
+  const restoredDead = undo.restoredItems.find((item) => item.oldId === '10');
+  assert.ok(restoredDead);
+  assert.notEqual(restoredDead.newId, '10');
+  assert.equal(restoredDead.result.type, 'not_found');
+  assert.equal(restoredDead.result.bookmarkId, restoredDead.newId);
+
+  const stored = fake.__storageObject();
+  assert.equal(stored.scrubScanResults.length, 3);
+  const storedDead = stored.scrubScanResults.find((r) => r.bookmarkId === restoredDead.newId);
+  assert.ok(storedDead);
+  assert.equal(storedDead.type, 'not_found');
+  assert.equal(storedDead.title, 'A');
+  assert.equal(storedDead.url, 'https://a.test/');
+  assert.equal(stored.scrubScanState.results.length, 3);
+  assert.equal(stored.scrubDuplicates.length, 1);
+  assert.equal(stored.scrubDuplicates[0].count, 2);
+  assert.ok(stored.scrubDuplicates[0].bookmarks.some((b) => b.id === '11'));
+  assert.ok(stored.scrubDuplicates[0].bookmarks.some((b) => b.id !== '11' && b.id !== '10'));
+  assert.equal(fake.__bookmarks().some((b) => b.id === '10'), false);
+
+  // Fresh service worker simulates reopening the popup after a restart.
+  await loadBackground(fake, { fetch: fetchMock, online: true });
+  const reopenedProgress = await fake.__dispatchMessage({ action: 'getScanProgress' });
+  assert.equal(reopenedProgress.completed, true);
+  assert.equal(reopenedProgress.results.length, 3);
+  const reopenedDead = reopenedProgress.results.find((r) => r.bookmarkId === restoredDead.newId);
+  assert.equal(reopenedDead.type, 'not_found');
+  const reopenedDupes = await fake.__dispatchMessage({ action: 'getDuplicates' });
+  assert.equal(reopenedDupes.duplicates.length, 1);
+  assert.equal(reopenedDupes.duplicates[0].count, 2);
+});
+
 test('deleteBookmarks never deletes every copy of a duplicate group', async () => {
   const fake = createFakeChrome({
     tree: makeTree([

@@ -69,3 +69,8 @@
 - [x] Duplicate groups whose copies are all dead show selectable checkboxes for every copy; confirmation dialog explains when all copies will be deleted or when one copy will be kept.
 - [x] Tests: `all-dead duplicate group can be fully deleted with stored scan confirmation`, `duplicate protection keeps one copy unless stored results confirm all dead`, `allBookmarksConfirmedDead requires stored dead results for every copy`, `getDuplicateSelectionWarnings distinguishes all-dead from protected groups`, `confirmation dialog mentions the all-dead duplicate exception`.
 
+### 6. Stale data
+- [x] Deletions update stored scan results, scan metadata, duplicate groups and broadcast `dataUpdated` to every open page.
+- [x] Undo maps restored bookmarks to their previous scan result under the new bookmark id, restores duplicate groups, persists the updated data, and reloads stats/results/duplicates while clearing selections.
+- [x] Tests: `deleting bookmarks updates stored results, meta and duplicate groups`, `undo maps restored bookmarks to previous results with new ids and persists across reopen`, `executeClean reports kept bookmarks and refreshes all views from background`, `undo refreshes results, duplicates, counters and clears selections`.
+

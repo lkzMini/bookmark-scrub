@@ -215,6 +215,7 @@ async function deleteBookmarksWithUndoUnlocked({ ids = [], keepIds = [] } = {}) 
   } catch {
     // Without stored results, duplicate protection stays conservative.
   }
+  const scanResultsById = new Map(scanResults.map((r) => [String(r.bookmarkId), r]));
   const { ids: allowedIds, skipped } = protectDuplicateGroups(tree, requested, keepIds, scanResults);
   const errors = [];
   const targets = [];
@@ -235,14 +236,19 @@ async function deleteBookmarksWithUndoUnlocked({ ids = [], keepIds = [] } = {}) 
   const snapshot = {
     id: `undo-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     timestamp: Date.now(),
-    items: targets.map((b) => ({
-      id: b.id,
-      title: b.rawTitle ?? b.title,
-      url: b.url,
-      parentId: b.parentId,
-      index: b.index,
-      folderPath: b.folderPath || [],
-    })),
+    items: targets.map((b) => {
+      const item = {
+        id: b.id,
+        title: b.rawTitle ?? b.title,
+        url: b.url,
+        parentId: b.parentId,
+        index: b.index,
+        folderPath: b.folderPath || [],
+      };
+      const previousResult = scanResultsById.get(String(b.id));
+      if (previousResult) item.result = previousResult;
+      return item;
+    }),
   };
 
   try {
@@ -267,6 +273,16 @@ async function deleteBookmarksWithUndoUnlocked({ ids = [], keepIds = [] } = {}) 
       deletedIds.push(String(item.id));
     } catch (e) {
       errors.push({ id: item.id, error: e.message });
+    }
+  }
+
+  if (deletedIds.length > 0) {
+    try {
+      const freshTree = await chrome.bookmarks.getTree();
+      await updateScanDataAfterMutation({ removedIds: deletedIds, tree: freshTree });
+      broadcastDataUpdated();
+    } catch (err) {
+      console.error('Bookmark Scrub: failed to update scan data after deletion', err);
     }
   }
 
@@ -342,6 +358,7 @@ async function undoLastDeletionUnlocked() {
   const existingIds = new Set(flattenBookmarks(tree).map((b) => String(b.id)));
   let recoveredFolderId = null;
   let restored = 0;
+  const restoredItems = [];
   const errors = [];
   const pendingItems = [];
 
@@ -394,6 +411,18 @@ async function undoLastDeletionUnlocked() {
       });
       restored++;
       existingIds.add(String(created.id));
+      if (item.result) {
+        restoredItems.push({
+          oldId: String(item.id),
+          newId: String(created.id),
+          result: {
+            ...item.result,
+            bookmarkId: String(created.id),
+            title: item.title || item.result.title || '',
+            url: item.url,
+          },
+        });
+      }
     } catch (err) {
       // Only fall back to the recovered folder if the original folder no longer exists.
       let folderStillExists = Boolean(parentFolder);
@@ -423,6 +452,18 @@ async function undoLastDeletionUnlocked() {
         });
         restored++;
         existingIds.add(String(created.id));
+        if (item.result) {
+          restoredItems.push({
+            oldId: String(item.id),
+            newId: String(created.id),
+            result: {
+              ...item.result,
+              bookmarkId: String(created.id),
+              title: item.title || item.result.title || '',
+              url: item.url,
+            },
+          });
+        }
       } catch (fallbackErr) {
         errors.push({ id: item.id, error: fallbackErr.message });
         pendingItems.push(item);
@@ -441,6 +482,16 @@ async function undoLastDeletionUnlocked() {
     errors.push({ id: 'storage', error: err.message });
   }
 
+  if (restored > 0) {
+    try {
+      const freshTree = await chrome.bookmarks.getTree();
+      await updateScanDataAfterMutation({ restoredResults: restoredItems, tree: freshTree });
+      broadcastDataUpdated();
+    } catch (err) {
+      console.error('Bookmark Scrub: failed to update scan data after undo', err);
+    }
+  }
+
   const failed = pendingItems.length;
   if (restored === 0 && failed > 0) {
     return {
@@ -448,11 +499,12 @@ async function undoLastDeletionUnlocked() {
       error: `No se pudo restaurar ningún marcador (${failed} pendiente${failed !== 1 ? 's' : ''})`,
       restored,
       failed,
+      restoredItems,
       errors,
     };
   }
 
-  return { success: true, restored, failed, partial: failed > 0, errors };
+  return { success: true, restored, failed, partial: failed > 0, restoredItems, errors };
 }
 
 function deleteBookmarksWithUndo(options) {
@@ -498,6 +550,89 @@ async function saveCompletedScan(duplicates) {
     },
     scrubDuplicates: duplicates,
   });
+}
+
+// Keep stored results, metadata and duplicate groups in sync after a
+// deletion or undo. Restored bookmarks receive new ids and inherit their
+// previous scan result.
+async function updateScanDataAfterMutation({ removedIds = [], restoredResults = [], tree }) {
+  const removedSet = new Set(removedIds.map(String));
+  let stored;
+  try {
+    stored = await chrome.storage.local.get([
+      SCAN_STATE_KEY,
+      'scrubScanResults',
+      'scrubScanMeta',
+    ]);
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+
+  const savedState = stored[SCAN_STATE_KEY];
+  const hasScanData = Array.isArray(stored.scrubScanResults)
+    || Array.isArray(savedState?.results)
+    || Boolean(stored.scrubScanMeta)
+    || scanState.status === 'completed';
+  if (!hasScanData) {
+    return { success: true, skipped: true };
+  }
+
+  const existingResults = Array.isArray(stored.scrubScanResults)
+    ? stored.scrubScanResults
+    : Array.isArray(savedState?.results)
+      ? savedState.results
+      : Array.isArray(scanState.results)
+        ? scanState.results
+        : [];
+
+  const resultsById = new Map();
+  for (const result of existingResults) {
+    const id = String(result.bookmarkId);
+    if (removedSet.has(id)) continue;
+    resultsById.set(id, result);
+  }
+  for (const restored of restoredResults) {
+    if (restored && restored.result) {
+      resultsById.set(String(restored.newId), restored.result);
+    }
+  }
+
+  const newResults = [...resultsById.values()];
+  const duplicates = findDuplicates(flattenBookmarks(tree));
+  const meta = {
+    ...(stored.scrubScanMeta || {}),
+    total: stored.scrubScanMeta?.total ?? scanState.total ?? newResults.length,
+    checked: newResults.length,
+    completed: stored.scrubScanMeta?.completed ?? (scanState.status === 'completed'),
+    paused: false,
+    timestamp: Date.now(),
+  };
+
+  const updates = {
+    scrubScanResults: newResults,
+    scrubScanMeta: meta,
+    scrubDuplicates: duplicates,
+  };
+  if (savedState && typeof savedState === 'object') {
+    updates[SCAN_STATE_KEY] = {
+      ...savedState,
+      results: newResults,
+      checked: newResults.length,
+      total: savedState.total ?? newResults.length,
+      timestamp: Date.now(),
+    };
+  }
+
+  try {
+    await chrome.storage.local.set(updates);
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+
+  scanState.results = newResults;
+  scanState.checked = newResults.length;
+  scanState.duplicates = duplicates;
+  return { success: true, results: newResults, duplicates };
 }
 
 async function ensureResumeAlarm() {
@@ -986,6 +1121,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 // -----------------------------------------------------------
 // Broadcast progress to the popup
 // -----------------------------------------------------------
+
+function broadcastDataUpdated() {
+  chrome.runtime.sendMessage({ action: 'dataUpdated' }).catch(() => {
+    // No UI page is open; that is expected.
+  });
+}
 
 function broadcastProgress(completed) {
   chrome.runtime.sendMessage({

@@ -436,8 +436,57 @@ chrome.runtime.onMessage.addListener((msg) => {
     case 'scanComplete':
       handleComplete(msg);
       break;
+    case 'dataUpdated':
+      refreshFromBackground();
+      break;
   }
 });
+
+// Reload stats, results and duplicate groups from the service worker so
+// every open page (popup and full tab) shows the same stored data.
+async function refreshFromBackground() {
+  try {
+    const [stats, progress] = await Promise.all([
+      chrome.runtime.sendMessage({ action: 'getStats' }),
+      chrome.runtime.sendMessage({ action: 'getScanProgress' }),
+    ]);
+    if (stats && stats.success) {
+      state.totalBookmarks = stats.total;
+      dom.statTotal.textContent = stats.total.toLocaleString();
+    }
+    if (progress && Array.isArray(progress.results)) {
+      state.results = progress.results;
+    }
+    if (progress && progress.completed) {
+      state.scanCompleted = true;
+    }
+    const dupeResp = await chrome.runtime.sendMessage({ action: 'getDuplicates' });
+    if (dupeResp && dupeResp.success) {
+      state.duplicates = dupeResp.duplicates || [];
+    }
+  } catch (err) {
+    console.error('Error al actualizar datos:', err);
+  }
+
+  state.selectedIds = new Set();
+  if (dom.selectAllDupes) dom.selectAllDupes.checked = false;
+  document.querySelectorAll('.select-all').forEach((cb) => {
+    cb.checked = false;
+  });
+
+  renderStats();
+  renderResults();
+  renderDuplicates();
+  renderAllBookmarks();
+  updateSelection();
+  await refreshUndoButton();
+
+  if (state.results.filter((r) => r.severity >= 1).length === 0) {
+    dom.actionBar.style.display = 'none';
+  } else {
+    dom.actionBar.style.display = 'flex';
+  }
+}
 
 function handleProgress(msg) {
   const pct = msg.total > 0 ? Math.round((msg.checked / msg.total) * 100) : 0;
@@ -836,22 +885,8 @@ async function executeClean() {
         console.warn('Errores al eliminar:', resp.errors);
       }
 
-      // Remove only the bookmarks that the background actually deleted.
-      const deletedIds = Array.isArray(resp.deletedIds) ? resp.deletedIds.map(String) : [];
-      const removedSet = new Set(deletedIds);
-      state.results = state.results.filter((r) => !removedSet.has(String(r.bookmarkId)));
-      state.selectedIds = new Set();
-
-      // Reload UI
-      renderResults();
-      renderAllBookmarks();
-      updateSelection();
-      await refreshUndoButton();
-
-      // If no problems remain, hide the action bar
-      if (state.results.filter(r => r.severity >= 1).length === 0) {
-        dom.actionBar.style.display = 'none';
-      }
+      // Reload stored results, duplicates and counters from the background.
+      await refreshFromBackground();
     } else {
       showToast(`Error: ${resp.error}`, 'error');
     }
@@ -913,11 +948,7 @@ async function undoLastDeletion() {
       console.warn('Errores al deshacer:', resp.errors);
     }
     if (resp && resp.success) {
-      const stats = await chrome.runtime.sendMessage({ action: 'getStats' });
-      if (stats && stats.success) {
-        state.totalBookmarks = stats.total;
-        dom.statTotal.textContent = stats.total.toLocaleString();
-      }
+      await refreshFromBackground();
     }
   } catch (err) {
     showToast(`Error al deshacer: ${err.message}`, 'error');

@@ -14,11 +14,23 @@ test('confirmation dialog mentions the all-dead duplicate exception', async () =
   assert.match(source, /allBookmarksConfirmedDead/);
 });
 
-test('executeClean removes only deletedIds and reports kept bookmarks', async () => {
+test('executeClean reports kept bookmarks and refreshes all views from background', async () => {
   const source = await readFile(new URL('../popup.js', import.meta.url), 'utf8');
   assert.match(source, /formatDeleteResult/);
-  assert.match(source, /resp\.deletedIds/);
-  assert.match(source, /state\.results = state\.results\.filter\(\(r\) => !removedSet\.has\(/);
+  assert.match(source, /async function refreshFromBackground/);
+  assert.match(source, /await refreshFromBackground\(/);
+  assert.match(source, /renderStats\(\);\s*renderResults\(\);\s*renderDuplicates\(\);\s*renderAllBookmarks\(\);/);
+  assert.match(source, /selectAllDupes\.checked = false/);
+  assert.doesNotMatch(source, /state\.results = state\.results\.filter\(\(r\) => !removedSet/);
+});
+
+test('undo refreshes results, duplicates, counters and clears selections', async () => {
+  const source = await readFile(new URL('../popup.js', import.meta.url), 'utf8');
+  const undoStart = source.indexOf('async function undoLastDeletion()');
+  assert.ok(undoStart >= 0);
+  const undoBlock = source.slice(undoStart, source.indexOf('// ---- Tabs ----', undoStart));
+  assert.match(undoBlock, /refreshFromBackground/);
+  assert.match(source, /selectedIds = new Set\(\)/);
 });
 
 test('popup.js only sets href on elements that passed the http/https check', async () => {

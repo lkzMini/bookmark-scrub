@@ -702,6 +702,22 @@ test('deleteBookmarks never deletes every copy of a duplicate group', async () =
   assert.equal(fake.__bookmarks().length, 1);
 });
 
+test('scan does not report a redirect when only the fragment differs', async () => {
+  const fake = createFakeChrome({
+    tree: makeTree([
+      { id: '10', title: 'A', url: 'https://a.test/page#section' },
+    ]),
+  });
+  const fetchMock = async (url) => mockResponse(200, 'https://a.test/page');
+  await loadBackground(fake, { fetch: fetchMock, online: true });
+  await fake.__dispatchMessage({ action: 'startScan' });
+  const progress = await waitFor(async () => {
+    const p = await fake.__dispatchMessage({ action: 'getScanProgress' });
+    return p.completed ? p : null;
+  });
+  assert.equal(progress.results[0].type, 'ok');
+});
+
 test('HEAD 404 confirmed by GET 200 is OK, with credentials omit and body cancelled', async () => {
   const fake = createFakeChrome({
     tree: makeTree([{ id: '10', title: 'A', url: 'https://a.test/' }]),

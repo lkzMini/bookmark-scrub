@@ -48,6 +48,13 @@ test('flattenBookmarks returns bookmarks with folder path', () => {
   assert.deepEqual(folders.map((f) => f.id), ['1', '11']);
 });
 
+test('classifyStatus ignores fragment-only differences when detecting redirects', () => {
+  assert.equal(classifyStatus(200, 'https://a.test/page', 'https://a.test/page#section').type, 'ok');
+  assert.equal(classifyStatus(200, 'https://a.test/page#other', 'https://a.test/page#section').type, 'ok');
+  assert.equal(classifyStatus(200, 'https://a.test/other', 'https://a.test/page#section').type, 'redirected');
+  assert.equal(classifyStatus(200, 'https://a.test/page#frag', 'https://a.test/page').type, 'ok');
+});
+
 test('classifyStatus only marks 404/410 as dead and everything else as unverified', () => {
   assert.equal(classifyStatus(200, 'https://a.test/', 'https://a.test/').type, 'ok');
   assert.equal(classifyStatus(200, 'https://b.test/', 'https://a.test/').type, 'redirected');

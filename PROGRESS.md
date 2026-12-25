@@ -74,3 +74,7 @@
 - [x] Undo maps restored bookmarks to their previous scan result under the new bookmark id, restores duplicate groups, persists the updated data, and reloads stats/results/duplicates while clearing selections.
 - [x] Tests: `deleting bookmarks updates stored results, meta and duplicate groups`, `undo maps restored bookmarks to previous results with new ids and persists across reopen`, `executeClean reports kept bookmarks and refreshes all views from background`, `undo refreshes results, duplicates, counters and clears selections`.
 
+### 7. False redirects
+- [x] `classifyStatus` compares URLs with `stripFragment`, so fragment-only differences are not reported as redirects.
+- [x] Tests: `classifyStatus ignores fragment-only differences when detecting redirects`, `scan does not report a redirect when only the fragment differs`.
+

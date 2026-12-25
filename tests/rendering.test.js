@@ -9,7 +9,7 @@ test('popup.js does not use innerHTML or HTML-string insertion APIs', async () =
 
 test('popup.js only sets href on elements that passed the http/https check', async () => {
   const source = await readFile(new URL('../popup.js', import.meta.url), 'utf8');
-  assert.match(source, /import \{ isHttpUrl \} from '\.\/lib\/logic\.js';/);
+  assert.match(source, /import \{[^}]*isHttpUrl[^}]*\} from '\.\/lib\/logic\.js';/);
   assert.match(source, /document\.createElement\(isHttpUrl\(item\.url\) \? 'a' : 'div'\)/);
   const hrefAssignments = source.match(/\.href\s*=/g) || [];
   // Only the backup download anchor and the validated bookmark link.

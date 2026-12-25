@@ -322,6 +322,7 @@ async function undoLastDeletion() {
   let recoveredFolderId = null;
   let restored = 0;
   const errors = [];
+  const pendingItems = [];
 
   const items = [...(entry.items || [])].sort((a, b) => {
     const parentCompare = String(a.parentId).localeCompare(String(b.parentId));
@@ -346,6 +347,7 @@ async function undoLastDeletion() {
         index = undefined;
       } catch (err) {
         errors.push({ id: item.id, error: err.message });
+        pendingItems.push(item);
         continue;
       }
     }
@@ -378,20 +380,38 @@ async function undoLastDeletion() {
           continue;
         } catch (fallbackErr) {
           errors.push({ id: item.id, error: fallbackErr.message });
+          pendingItems.push(item);
           continue;
         }
       }
       errors.push({ id: item.id, error: err.message });
+      pendingItems.push(item);
     }
   }
 
+  const updatedStack = [...remaining];
+  if (pendingItems.length > 0) {
+    updatedStack.push({ ...entry, items: pendingItems });
+  }
+
   try {
-    await chrome.storage.local.set({ [UNDO_STACK_KEY]: remaining });
+    await chrome.storage.local.set({ [UNDO_STACK_KEY]: updatedStack });
   } catch (err) {
     errors.push({ id: 'storage', error: err.message });
   }
 
-  return { success: true, restored, errors };
+  const failed = pendingItems.length;
+  if (restored === 0 && failed > 0) {
+    return {
+      success: false,
+      error: `No se pudo restaurar ningún marcador (${failed} pendiente${failed !== 1 ? 's' : ''})`,
+      restored,
+      failed,
+      errors,
+    };
+  }
+
+  return { success: true, restored, failed, partial: failed > 0, errors };
 }
 
 // -----------------------------------------------------------

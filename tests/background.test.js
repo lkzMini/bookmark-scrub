@@ -219,6 +219,77 @@ test('undo restores into recovered folder when the original folder is gone', asy
   assert.equal(bookmarks[0].title, 'Orphan');
 });
 
+test('undo keeps pending items when restoring fails and reports failure', async () => {
+  const fake = createFakeChrome({
+    tree: makeTree([
+      { id: '10', title: 'A', url: 'https://a.test/' },
+      { id: '11', title: 'B', url: 'https://b.test/' },
+    ]),
+  });
+  await loadBackground(fake);
+  await fake.__dispatchMessage({ action: 'deleteBookmarks', ids: ['11'] });
+
+  const originalCreate = fake.bookmarks.create.bind(fake.bookmarks);
+  fake.bookmarks.create = async () => {
+    throw new Error('create failed');
+  };
+
+  const failed = await fake.__dispatchMessage({ action: 'undoLastDeletion' });
+  assert.equal(failed.success, false);
+  assert.equal(failed.restored, 0);
+  assert.equal(failed.failed, 1);
+  assert.match(failed.error, /restaurar/i);
+  assert.equal(fake.__bookmarks().length, 1);
+  const stack = fake.__storageObject().scrubUndoStack;
+  assert.equal(stack.length, 1);
+  assert.equal(stack[0].items.length, 1);
+  assert.equal(stack[0].items[0].url, 'https://b.test/');
+
+  fake.bookmarks.create = originalCreate;
+  const retry = await fake.__dispatchMessage({ action: 'undoLastDeletion' });
+  assert.equal(retry.success, true);
+  assert.equal(retry.restored, 1);
+  assert.equal(retry.failed, 0);
+  assert.equal(fake.__bookmarks().length, 2);
+  assert.equal(fake.__storageObject().scrubUndoStack.length, 0);
+});
+
+test('undo keeps only failed items on partial restore', async () => {
+  const fake = createFakeChrome({
+    tree: makeTree([
+      { id: '10', title: 'A', url: 'https://a.test/' },
+      { id: '11', title: 'B', url: 'https://b.test/' },
+      { id: '12', title: 'C', url: 'https://c.test/' },
+    ]),
+  });
+  await loadBackground(fake);
+  await fake.__dispatchMessage({ action: 'deleteBookmarks', ids: ['11', '12'] });
+
+  const originalCreate = fake.bookmarks.create.bind(fake.bookmarks);
+  fake.bookmarks.create = async (bookmark) => {
+    if (bookmark.url === 'https://c.test/') throw new Error('create failed');
+    return originalCreate(bookmark);
+  };
+
+  const partial = await fake.__dispatchMessage({ action: 'undoLastDeletion' });
+  assert.equal(partial.success, true);
+  assert.equal(partial.restored, 1);
+  assert.equal(partial.failed, 1);
+  assert.equal(partial.partial, true);
+  const stack = fake.__storageObject().scrubUndoStack;
+  assert.equal(stack.length, 1);
+  assert.equal(stack[0].items.length, 1);
+  assert.equal(stack[0].items[0].url, 'https://c.test/');
+  assert.equal(fake.__bookmarks().filter((b) => b.url === 'https://b.test/').length, 1);
+
+  fake.bookmarks.create = originalCreate;
+  const retry = await fake.__dispatchMessage({ action: 'undoLastDeletion' });
+  assert.equal(retry.success, true);
+  assert.equal(retry.restored, 1);
+  assert.equal(fake.__bookmarks().filter((b) => b.url === 'https://c.test/').length, 1);
+  assert.equal(fake.__storageObject().scrubUndoStack.length, 0);
+});
+
 test('keeps only the last 10 deletions for undo', async () => {
   const children = [];
   for (let i = 0; i < 11; i++) {

@@ -5,7 +5,7 @@
 // service worker via chrome.runtime.sendMessage
 // ============================================================
 
-import { isHttpUrl } from './lib/logic.js';
+import { isHttpUrl, formatUndoResult } from './lib/logic.js';
 
 // ---- Local state ----
 const state = {
@@ -878,21 +878,17 @@ async function undoLastDeletion() {
   dom.btnUndo.disabled = true;
   try {
     const resp = await chrome.runtime.sendMessage({ action: 'undoLastDeletion' });
+    const outcome = formatUndoResult(resp);
+    showToast(outcome.message, outcome.type);
+    if (resp && resp.errors && resp.errors.length > 0) {
+      console.warn('Errores al deshacer:', resp.errors);
+    }
     if (resp && resp.success) {
-      showToast(
-        `↩️ ${resp.restored} marcador${resp.restored !== 1 ? 'es' : ''} restaurado${resp.restored !== 1 ? 's' : ''}.`,
-        'success'
-      );
-      if (resp.errors && resp.errors.length > 0) {
-        console.warn('Errores al deshacer:', resp.errors);
-      }
       const stats = await chrome.runtime.sendMessage({ action: 'getStats' });
       if (stats && stats.success) {
         state.totalBookmarks = stats.total;
         dom.statTotal.textContent = stats.total.toLocaleString();
       }
-    } else {
-      showToast(`Error: ${resp?.error || 'no se pudo deshacer'}`, 'error');
     }
   } catch (err) {
     showToast(`Error al deshacer: ${err.message}`, 'error');

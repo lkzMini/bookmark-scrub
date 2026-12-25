@@ -42,3 +42,10 @@
 ## Next
 - None. Ready for manual testing in a new Chrome profile.
 
+## Bug fixes after real Chrome testing
+
+### 1. Undo loses data
+- [x] Failed restores keep pending items in the undo entry; the entry is removed only when nothing remains pending.
+- [x] Total failure returns `success: false`; partial failure returns `restored`/`failed`/`partial` and the UI reports both cases.
+- [x] Tests: `undo keeps pending items when restoring fails and reports failure`, `undo keeps only failed items on partial restore`, `formatUndoResult reports total failure, partial restore and success`.
+

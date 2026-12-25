@@ -8,6 +8,7 @@ import {
   normalizeUrl,
   findDuplicates,
   escapeHtml,
+  formatUndoResult,
   buildBookmarkBackupHtml,
   isHttpUrl,
 } from '../lib/logic.js';
@@ -142,6 +143,26 @@ test('isHttpUrl only allows http and https', () => {
   assert.equal(isHttpUrl('file:///C:/secret.txt'), false);
   assert.equal(isHttpUrl('chrome://settings'), false);
   assert.equal(isHttpUrl('not a url'), false);
+});
+
+test('formatUndoResult reports total failure, partial restore and success', () => {
+  const totalFailure = formatUndoResult({
+    success: false,
+    error: 'No se pudo restaurar ningún marcador (2 pendientes)',
+    restored: 0,
+    failed: 2,
+  });
+  assert.equal(totalFailure.type, 'error');
+  assert.match(totalFailure.message, /No se pudo restaurar/);
+
+  const partial = formatUndoResult({ success: true, restored: 1, failed: 1, partial: true });
+  assert.equal(partial.type, 'error');
+  assert.match(partial.message, /Se restauraron 1/);
+  assert.match(partial.message, /1 no se pudieron restaurar/);
+
+  const success = formatUndoResult({ success: true, restored: 2, failed: 0 });
+  assert.equal(success.type, 'success');
+  assert.match(success.message, /2 marcadores restaurados/);
 });
 
 test('buildBookmarkBackupHtml produces importable HTML with escaped titles and URLs', () => {

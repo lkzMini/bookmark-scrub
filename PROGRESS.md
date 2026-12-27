@@ -151,5 +151,8 @@
   - Tests in `tests/package.test.js` cover zip contents, byte equality with sources, extraction verification failure, built-ins-only imports and the workflow.
 
 ### Step 6 - Push
-- [ ] Clean status, secrets/personal data scan, push `main` to private origin.
+- [x] Clean status, secrets/personal data scan, push `main` to private origin.
+  - Verified the working tree is clean before pushing.
+  - Scanned tracked files and the entire git history for tokens, private keys, API key assignments, local paths, machine names, local addresses and email addresses: no secrets or local paths found; the only matches were the commit author metadata already present on the remote and the docs test's own regex.
+  - Pushed `main` to `origin` without tags or releases; the repository stays private.
 

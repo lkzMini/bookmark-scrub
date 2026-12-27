@@ -2,6 +2,8 @@
 
 Bookmark Scrub is a Chrome extension (Manifest V3) that checks your saved bookmarks for dead links, redirects, server errors, unverified links and duplicates. You can review the results, export a full backup, delete selected bookmarks with confirmation, and undo the last deletions. The interface is available in English and Spanish.
 
+![Bookmark Scrub results view with scan summary and three dead bookmarks listed.](docs/images/results.png)
+
 ## What it does
 
 - Scans bookmarks on demand and checks each `http`/`https` link over the network.
@@ -40,11 +42,17 @@ This project is distributed as a zip for manual installation with Load unpacked.
 1. Click the Bookmark Scrub toolbar icon to open the popup, or use **Full view** to open it in a tab.
 2. Click **Scan all** (or **Start scan**).
 3. On first use, a panel explains why website access is needed. Click **Allow and scan** to grant access and start immediately, or **Not now** to skip. You can allow access later by pressing **Scan all** again, or from `chrome://extensions` → Bookmark Scrub → Details → Site access.
+
+   ![Permission panel explaining website access, with Allow and scan and Not now buttons.](docs/images/permission.png)
+
 4. Watch the progress bar. Closing the popup does not stop the scan: it continues or resumes in the background. If you go offline, the scan pauses and resumes when the connection returns. If website access is removed mid-scan, the scan pauses, keeps earlier results and resumes once access is allowed again.
 5. Review results in the tabs:
    - **Problems**: bookmarks grouped as Dead, Could not check, Redirects and Working.
    - **Duplicates**: duplicate groups with a keep badge on the oldest copy and checkboxes for copies you may select.
    - **All**: every scanned bookmark, worst results first.
+
+   ![Duplicates tab showing two duplicate groups, each with a kept copy and a removable copy.](docs/images/duplicates.png)
+
 6. Select bookmarks with their checkboxes, the **Select all** checkbox in a section, or the bottom buttons **Select dead**, **Select duplicates** and **Deselect all**. Duplicate copies are never preselected; **Select duplicates** only selects exact duplicates.
 7. Click **Clean selected** (or the duplicates toolbar button). Review the confirmation dialog, then confirm or cancel. The confirmation explains when a duplicate copy will be kept or when every copy is dead.
 8. Click **Export backup** at any time to download all bookmarks and folders as HTML. Export works without website access.

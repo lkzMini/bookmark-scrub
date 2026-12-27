@@ -50,6 +50,7 @@ test('package script creates a verified zip with only the extension files', () =
     /^README\.md$/,
     /^PRIVACY\.md$/,
     /^CHANGELOG\.md$/,
+    /^docs\//,
   ]) {
     assert.equal(names.some((name) => forbidden.test(name)), false, `zip must not contain ${forbidden}`);
   }

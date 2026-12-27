@@ -1,8 +1,29 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir, stat } from 'node:fs/promises';
 
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
+
+function markdownImages(markdown) {
+  return [...markdown.matchAll(/!\[([^\]]*)\]\(([^)]*)\)/g)].map((match) => ({
+    alt: match[1].trim(),
+    source: match[2].trim(),
+  }));
+}
+
+async function listImageFiles(dirUrl, prefix = '') {
+  const entries = await readdir(dirUrl, { withFileTypes: true });
+  const files = [];
+  for (const entry of entries) {
+    const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) {
+      files.push(...await listImageFiles(new URL(`${entry.name}/`, dirUrl), relative));
+    } else if (entry.isFile()) {
+      files.push(`docs/images/${relative}`);
+    }
+  }
+  return files.sort();
+}
 
 test('README documents purpose, install, usage, results, undo, permissions, limits and tests', async () => {
   const readme = await read('README.md');
@@ -69,11 +90,51 @@ test('license, changelog and package metadata are present', async () => {
   assert.equal(pkg.license, 'MIT');
 });
 
-test('docs contain no image placeholders, local paths or email addresses', async () => {
-  for (const file of ['README.md', 'PRIVACY.md', 'LICENSE', 'CHANGELOG.md']) {
+test('README images come from docs/images, exist, have alt text and are all used', async () => {
+  const readme = await read('README.md');
+  assert.equal(
+    markdownImages(readme).length,
+    (readme.match(/!\[/g) || []).length,
+    'README.md has malformed or reference-style image syntax'
+  );
+  assert.doesNotMatch(readme, /<img\b/i, 'README.md has an HTML image tag');
+
+  const images = markdownImages(readme);
+  const used = new Set();
+  for (const image of images) {
+    assert.ok(image.alt.length > 0, `${image.source || 'image'} has no alt text`);
+    assert.match(
+      image.source,
+      /^docs\/images\/[A-Za-z0-9._-]+$/,
+      `README.md image must use a relative path under docs/images: ${image.source}`
+    );
+
+    let info;
+    try {
+      info = await stat(new URL(`../${image.source}`, import.meta.url));
+    } catch {
+      assert.fail(`README.md image does not exist: ${image.source}`);
+    }
+    assert.ok(info.isFile(), `README.md image is not a file: ${image.source}`);
+    used.add(image.source);
+  }
+
+  const available = await listImageFiles(new URL('../docs/images/', import.meta.url));
+  assert.ok(available.length > 0, 'docs/images has no image files');
+  assert.deepEqual([...used].sort(), available, 'every file in docs/images must be used by README.md');
+});
+
+test('privacy policy, license and changelog have no images', async () => {
+  for (const file of ['PRIVACY.md', 'LICENSE', 'CHANGELOG.md']) {
     const text = await read(file);
     assert.doesNotMatch(text, /!\[[^\]]*\]\([^)]*\)/, `${file} has an image`);
     assert.doesNotMatch(text, /<img\b/i, `${file} has an image tag`);
+  }
+});
+
+test('docs contain no local paths, local addresses or email addresses', async () => {
+  for (const file of ['README.md', 'PRIVACY.md', 'LICENSE', 'CHANGELOG.md']) {
+    const text = await read(file);
     assert.doesNotMatch(text, /\b[A-Za-z]:\\/, `${file} has a Windows local path`);
     assert.doesNotMatch(text, /\/(?:Users|home|root)\//, `${file} has a Unix local path`);
     assert.doesNotMatch(text, /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/, `${file} has an email address`);

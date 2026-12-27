@@ -21,9 +21,13 @@ const state = {
   selectedIds: new Set(),
   scanRunning: false,
   scanPaused: false,
+  scanPausedReason: null,
   scanCompleted: false,
   currentTab: 'problems',
 };
+
+const SCAN_ORIGINS = ['http://*/*', 'https://*/*'];
+const PERMISSION_NOTE = 'Sin acceso a los sitios web no se puede escanear. Puedes permitirlo más tarde volviendo a pulsar «Escanear todo» y eligiendo «Permitir y escanear», o en chrome://extensions → Bookmark Scrub → Detalles → Acceso a sitios.';
 
 // ---- Type to section mapping ----
 const TYPE_SECTIONS = {
@@ -94,6 +98,11 @@ const dom = {
   confirmOk: $('#confirmOk'),
   confirmCancel: $('#confirmCancel'),
   toast: $('#toast'),
+  permissionPanel: $('#permission-panel'),
+  permissionStatus: $('#permissionStatus'),
+  permissionNote: $('#permission-note'),
+  btnAllowScan: $('#btnAllowScan'),
+  btnPermissionNotNow: $('#btnPermissionNotNow'),
 
   // Tabs
   tabProblems: $('#tabProblems'),
@@ -193,6 +202,7 @@ async function syncWithBackground() {
     state.scanPaused = false;
     state.scanCompleted = true;
 
+    state.scanPausedReason = null;
     dom.progressFill.style.width = '100%';
     dom.progressLabel.textContent = `Completado: ${progress.checked.toLocaleString()} verificados`;
     dom.btnScan.textContent = 'Volver a escanear';
@@ -213,7 +223,8 @@ async function syncWithBackground() {
 
   if (progress.paused) {
     state.scanPaused = true;
-    dom.progressLabel.textContent = 'Escaneo pausado (sin conexión). Se reanudará automáticamente.';
+    state.scanPausedReason = progress.pausedReason || 'offline';
+    dom.progressLabel.textContent = getPausedLabel(state.scanPausedReason);
     if (progress.results && progress.results.length > state.results.length) {
       state.results = progress.results;
       renderStats();
@@ -223,6 +234,7 @@ async function syncWithBackground() {
 
   if (progress.running) {
     state.scanPaused = false;
+    state.scanPausedReason = null;
     const pct = progress.total > 0 ? Math.round((progress.checked / progress.total) * 100) : 0;
     dom.progressFill.style.width = `${pct}%`;
     dom.progressLabel.textContent = `${progress.checked.toLocaleString()} / ${progress.total.toLocaleString()} (${pct}%)`;
@@ -251,9 +263,11 @@ function stopPollTimer() {
 // ---- Event bindings ----
 function bindEvents() {
   // Scan buttons
-  dom.btnScan.addEventListener('click', startScan);
-  dom.btnScanEmpty.addEventListener('click', startScan);
+  dom.btnScan.addEventListener('click', requestScan);
+  dom.btnScanEmpty.addEventListener('click', requestScan);
   dom.btnCancel.addEventListener('click', cancelScan);
+  if (dom.btnAllowScan) dom.btnAllowScan.addEventListener('click', allowAndScan);
+  if (dom.btnPermissionNotNow) dom.btnPermissionNotNow.addEventListener('click', notNowPermission);
 
   if (dom.btnExport) dom.btnExport.addEventListener('click', exportBackup);
   if (dom.btnUndo) dom.btnUndo.addEventListener('click', undoLastDeletion);
@@ -370,7 +384,8 @@ async function loadCachedResults() {
       dom.actionBar.style.display = 'flex';
 
       if (progress.paused) {
-        dom.progressLabel.textContent = 'Escaneo pausado (sin conexión). Se reanudará automáticamente.';
+        state.scanPausedReason = progress.pausedReason || 'offline';
+        dom.progressLabel.textContent = getPausedLabel(state.scanPausedReason);
       }
 
       // Show partial results if any
@@ -407,8 +422,104 @@ async function loadCachedResults() {
   }
 }
 
-// ---- Scanning ----
-async function startScan() {
+// ---- Scanning and site permission ----
+function getPausedLabel(reason) {
+  if (reason === 'permission') {
+    return 'Escaneo pausado: se retiró el permiso de acceso a los sitios web. Los resultados se conservaron.';
+  }
+  if (reason === 'error') {
+    return 'Escaneo pausado por un error inesperado. Se reanudará automáticamente.';
+  }
+  return 'Escaneo pausado (sin conexión). Se reanudará automáticamente.';
+}
+
+async function hasScanPermission() {
+  try {
+    return Boolean(await chrome.permissions.contains({ origins: SCAN_ORIGINS }));
+  } catch {
+    return false;
+  }
+}
+
+function showPermissionPanel() {
+  dom.emptyState.style.display = 'none';
+  dom.loadingState.style.display = 'none';
+  dom.permissionNote.style.display = 'none';
+  dom.permissionStatus.style.display = 'none';
+  dom.permissionStatus.textContent = '';
+  dom.permissionPanel.style.display = 'flex';
+}
+
+function hidePermissionPanel() {
+  dom.permissionPanel.style.display = 'none';
+}
+
+function restoreEmptyStateIfNeeded() {
+  if (!state.scanCompleted && !isScanActive() && state.results.length === 0) {
+    dom.emptyState.style.display = 'flex';
+  }
+}
+
+function showPermissionNote() {
+  dom.permissionNote.textContent = PERMISSION_NOTE;
+  dom.permissionNote.style.display = 'block';
+  restoreEmptyStateIfNeeded();
+}
+
+async function requestScan() {
+  const granted = await hasScanPermission();
+  if (!granted) {
+    showPermissionPanel();
+    return;
+  }
+  hidePermissionPanel();
+  dom.permissionNote.style.display = 'none';
+  await startScan();
+}
+
+function allowAndScan() {
+  // chrome.permissions.request MUST run directly inside this click handler,
+  // before any asynchronous step, or Chrome rejects it as missing a user gesture.
+  try {
+    const pendingMessage = chrome.runtime.sendMessage({ action: 'requestScanPermission' });
+    if (pendingMessage && typeof pendingMessage.catch === 'function') {
+      pendingMessage.catch(() => {});
+    }
+  } catch {
+    // The background may still start from the permission event.
+  }
+  dom.permissionStatus.style.display = 'none';
+  let request;
+  try {
+    request = chrome.permissions.request({ origins: SCAN_ORIGINS });
+  } catch {
+    hidePermissionPanel();
+    showPermissionNote();
+    return;
+  }
+  Promise.resolve(request).then((granted) => {
+    if (granted) {
+      hidePermissionPanel();
+      dom.permissionNote.style.display = 'none';
+      prepareScanUI();
+      startPollTimer();
+      syncWithBackground();
+    } else {
+      hidePermissionPanel();
+      showPermissionNote();
+    }
+  }).catch(() => {
+    hidePermissionPanel();
+    showPermissionNote();
+  });
+}
+
+function notNowPermission() {
+  hidePermissionPanel();
+  showPermissionNote();
+}
+
+function prepareScanUI() {
   dom.emptyState.style.display = 'none';
   dom.loadingState.style.display = 'none';
   dom.btnScan.style.display = 'none';
@@ -420,6 +531,7 @@ async function startScan() {
   state.selectedIds = new Set();
   state.scanRunning = true;
   state.scanPaused = false;
+  state.scanPausedReason = null;
   state.scanCompleted = false;
 
   dom.progressFill.style.width = '0%';
@@ -428,14 +540,23 @@ async function startScan() {
 
   // Clear lists
   clearLists();
+}
+
+async function startScan() {
+  prepareScanUI();
 
   const resp = await chrome.runtime.sendMessage({ action: 'startScan' });
 
   if (!resp.success) {
-    showToast(resp.error || 'Error al iniciar el escaneo', 'error');
     state.scanRunning = false;
     state.scanPaused = false;
+    state.scanPausedReason = null;
     resetUI();
+    if (resp.permissionRequired) {
+      showPermissionPanel();
+      return;
+    }
+    showToast(resp.error || 'Error al iniciar el escaneo', 'error');
     return;
   }
 
@@ -449,6 +570,7 @@ async function cancelScan() {
   await chrome.runtime.sendMessage({ action: 'cancelScan' });
   state.scanRunning = false;
   state.scanPaused = false;
+  state.scanPausedReason = null;
   stopPollTimer();
   showToast('Escaneo cancelado', '');
   resetUI();
@@ -521,9 +643,11 @@ function handleProgress(msg) {
   dom.progressFill.style.width = `${pct}%`;
   if (msg.paused) {
     state.scanPaused = true;
-    dom.progressLabel.textContent = 'Escaneo pausado (sin conexión). Se reanudará automáticamente.';
+    state.scanPausedReason = msg.pausedReason || 'offline';
+    dom.progressLabel.textContent = getPausedLabel(state.scanPausedReason);
   } else {
     state.scanPaused = false;
+    state.scanPausedReason = null;
     dom.progressLabel.textContent = `${msg.checked.toLocaleString()} / ${msg.total.toLocaleString()} (${pct}%)`;
   }
 
@@ -538,6 +662,7 @@ function handleProgress(msg) {
 async function handleComplete(msg) {
   state.scanRunning = false;
   state.scanPaused = false;
+  state.scanPausedReason = null;
   state.scanCompleted = true;
   state.results = msg.results || [];
 

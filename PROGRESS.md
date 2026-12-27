@@ -102,3 +102,36 @@
 - [x] With no previous scan, `#empty-state` stays visible and `#action-bar` stays hidden in both `popup.html` and `full.html`.
 - [x] Tests: `loading completed results hides empty state and shows action bar`.
 
+## Publication checklist
+
+### Step 1 - Permissions
+- [x] `manifest.json`: removed `host_permissions`; added `optional_host_permissions` for `http://*/*` and `https://*/*`; kept `bookmarks`, `storage`, `alarms`.
+- [x] Both pages show the explanation panel with "Permitir y escanear" and "Ahora no" when scanning without permission.
+- [x] `chrome.permissions.request` is called directly inside the click handler in `popup.js`, never in `background.js` and never after an await.
+- [x] Background stores the `scrubPendingScanRequest` flag for 2 minutes, handles `chrome.permissions.onAdded`, consumes the flag once, and never starts the scan twice.
+- [x] Refusing permission keeps duplicates, export and undo working and shows a persistent note explaining how to allow access later.
+- [x] Removing permission during a scan pauses it with `pausedReason: "permission"`, keeps earlier results, never marks links dead, and resumes once access is granted again.
+- [x] Fake Chrome extended with `permissions` API and permission event triggers; tests added in `tests/permissions.test.js`.
+
+### Step 2 - English and Spanish
+- [ ] Move all visible text to `_locales/en/messages.json` and `_locales/es/messages.json`.
+- [ ] Use `chrome.i18n.getMessage`, shared `data-i18n` helper, and page `lang` attribute.
+- [ ] Cover all UI, results, plurals, dates, numbers, export file and recovered folder; reuse legacy Spanish recovered folder.
+- [ ] Add i18n completeness tests.
+
+### Step 3 - Details
+- [ ] Lock delete/undo in every open window during a scan.
+- [ ] Restored bookmarks keep last known status marked as "checked before restoring".
+- [ ] Keyboard navigation, focus visibility, Escape dialogs and focus return.
+- [ ] Text contrast >= 4.5:1 and no clipped text in either language.
+- [ ] Remove unused code, styles and texts.
+
+### Step 4 - Documents
+- [ ] README.md (English + Spanish summary), PRIVACY.md, LICENSE (MIT), CHANGELOG.md, package license.
+
+### Step 5 - Package
+- [ ] Zip script, zip verification, GitHub Actions workflow.
+
+### Step 6 - Push
+- [ ] Clean status, secrets/personal data scan, push `main` to private origin.
+

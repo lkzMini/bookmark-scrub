@@ -92,10 +92,17 @@ export function createFakeChrome(options = {}) {
 
   const runtimeListeners = { message: [], startup: [], installed: [] };
   const alarmListeners = [];
+  const permissionListeners = { added: [], removed: [] };
   const alarms = new Map();
   const sentMessages = [];
   let failStorageSet = false;
   let failStorageSetTimes = 0;
+  const grantedOrigins = new Set(
+    options.grantedOrigins !== undefined
+      ? options.grantedOrigins
+      : ['http://*/*', 'https://*/*']
+  );
+  const requestedPermissions = [];
 
   const fake = {
     __state: {
@@ -104,6 +111,8 @@ export function createFakeChrome(options = {}) {
       storage,
       alarms,
       sentMessages,
+      grantedOrigins,
+      requestedPermissions,
       get failStorageSet() {
         return failStorageSet;
       },
@@ -232,6 +241,42 @@ export function createFakeChrome(options = {}) {
       },
     },
 
+    permissions: {
+      async contains(permissions) {
+        const origins = permissions?.origins || [];
+        return origins.every((origin) => grantedOrigins.has(origin));
+      },
+      async request(permissions) {
+        requestedPermissions.push(clone(permissions));
+        const origins = permissions?.origins || [];
+        const added = origins.filter((origin) => !grantedOrigins.has(origin));
+        for (const origin of origins) grantedOrigins.add(origin);
+        if (added.length > 0) {
+          await fake.__triggerPermissionsAdded({ origins: [...origins] });
+        }
+        return true;
+      },
+      async remove(permissions) {
+        const origins = permissions?.origins || [];
+        const removed = origins.filter((origin) => grantedOrigins.has(origin));
+        for (const origin of origins) grantedOrigins.delete(origin);
+        if (removed.length > 0) {
+          await fake.__triggerPermissionsRemoved({ origins: removed });
+        }
+        return removed.length > 0;
+      },
+      onAdded: {
+        addListener(fn) {
+          permissionListeners.added.push(fn);
+        },
+      },
+      onRemoved: {
+        addListener(fn) {
+          permissionListeners.removed.push(fn);
+        },
+      },
+    },
+
     runtime: {
       onMessage: {
         addListener(fn) {
@@ -262,6 +307,28 @@ export function createFakeChrome(options = {}) {
       runtimeListeners.startup.length = 0;
       runtimeListeners.installed.length = 0;
       alarmListeners.length = 0;
+      permissionListeners.added.length = 0;
+      permissionListeners.removed.length = 0;
+    },
+
+    async __triggerPermissionsAdded(permissions = { origins: ['http://*/*', 'https://*/*'] }) {
+      for (const listener of [...permissionListeners.added]) {
+        await listener(permissions);
+      }
+    },
+
+    async __triggerPermissionsRemoved(permissions = { origins: ['http://*/*', 'https://*/*'] }) {
+      for (const listener of [...permissionListeners.removed]) {
+        await listener(permissions);
+      }
+    },
+
+    __grantPermissions(origins = ['http://*/*', 'https://*/*']) {
+      for (const origin of origins) grantedOrigins.add(origin);
+    },
+
+    __revokePermissions(origins = ['http://*/*', 'https://*/*']) {
+      for (const origin of origins) grantedOrigins.delete(origin);
     },
 
     async __dispatchMessage(message) {

@@ -75,6 +75,19 @@
   <!-- ===== MAIN CONTENT ===== -->
   <main id="main-content">
 
+    <!-- Permission explanation / before first scan -->
+    <section id="permission-panel" class="permission-panel" style="display:none" role="region" aria-labelledby="permissionTitle">
+      <div class="permission-icon">🔐</div>
+      <h2 id="permissionTitle">Permiso para comprobar tus links</h2>
+      <p>Bookmark Scrub necesita acceso a los sitios web para comprobar si cada link guardado sigue funcionando. Las solicitudes se envían sin cookies y nada se envía a ningún servidor nuestro.</p>
+      <p id="permissionStatus" class="permission-status" style="display:none"></p>
+      <div class="permission-actions">
+        <button id="btnAllowScan" class="btn btn-primary">Permitir y escanear</button>
+        <button id="btnPermissionNotNow" class="btn btn-secondary">Ahora no</button>
+      </div>
+    </section>
+    <p id="permission-note" class="permission-note" style="display:none"></p>
+
     <!-- Empty state / before scan -->
     <div id="empty-state" class="empty-state">
       <div class="empty-icon">🧹</div>

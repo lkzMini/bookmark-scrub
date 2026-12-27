@@ -30,6 +30,10 @@ const UNDO_STACK_KEY = 'scrubUndoStack';
 const UNDO_LIMIT = 10;
 const RECOVERED_FOLDER_TITLE = 'Bookmark Scrub - Recuperados';
 
+const SCAN_ORIGINS = ['http://*/*', 'https://*/*'];
+const PENDING_SCAN_KEY = 'scrubPendingScanRequest';
+const PENDING_SCAN_TTL_MS = 2 * 60 * 1000;
+
 // -----------------------------------------------------------
 // Persistent scan state (survives service worker restarts)
 // -----------------------------------------------------------
@@ -47,6 +51,7 @@ let scanState = {
   duplicates: [],
   currentBatch: 0,
   scanId: null,
+  pausedReason: null, // offline | permission
   schemaVersion: SCAN_SCHEMA_VERSION,
 };
 
@@ -61,6 +66,7 @@ function emptyScanState() {
     duplicates: [],
     currentBatch: 0,
     scanId: null,
+    pausedReason: null,
     schemaVersion: SCAN_SCHEMA_VERSION,
   };
 }
@@ -105,8 +111,64 @@ class OfflineError extends Error {
   }
 }
 
+class PermissionError extends Error {
+  constructor() {
+    super('Permission required');
+    this.name = 'PermissionError';
+  }
+}
+
 function isOnline() {
   return typeof navigator === 'undefined' || navigator.onLine !== false;
+}
+
+async function hasScanPermission() {
+  try {
+    if (typeof chrome === 'undefined' || !chrome.permissions?.contains) return true;
+    return Boolean(await chrome.permissions.contains({ origins: SCAN_ORIGINS }));
+  } catch {
+    return false;
+  }
+}
+
+async function storePendingScanRequest(bookmarkIds) {
+  const now = Date.now();
+  const pending = {
+    requestedAt: now,
+    expiresAt: now + PENDING_SCAN_TTL_MS,
+  };
+  if (Array.isArray(bookmarkIds) && bookmarkIds.length > 0) {
+    pending.bookmarkIds = bookmarkIds;
+  }
+  await chrome.storage.local.set({ [PENDING_SCAN_KEY]: pending });
+  return pending;
+}
+
+async function takeValidPendingScanRequest() {
+  let pending;
+  try {
+    const stored = await chrome.storage.local.get(PENDING_SCAN_KEY);
+    pending = stored[PENDING_SCAN_KEY];
+  } catch {
+    return null;
+  }
+  if (!pending || typeof pending !== 'object') return null;
+  const expiresAt = Number(pending.expiresAt);
+  if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
+    try {
+      await chrome.storage.local.remove(PENDING_SCAN_KEY);
+    } catch {
+      // The expired flag is ignored even if cleanup fails.
+    }
+    return null;
+  }
+  // Consume the flag before starting so a scan can never start twice.
+  try {
+    await chrome.storage.local.remove(PENDING_SCAN_KEY);
+  } catch {
+    return null;
+  }
+  return pending;
 }
 
 // -----------------------------------------------------------
@@ -139,6 +201,8 @@ async function cancelResponseBody(response) {
 }
 
 async function checkUrl(url) {
+  if (!(await hasScanPermission())) throw new PermissionError();
+
   // Validate the URL first.
   let parsed;
   try {
@@ -165,6 +229,7 @@ async function checkUrl(url) {
     await cancelResponseBody(response);
   } catch {
     if (!isOnline()) throw new OfflineError();
+    if (!(await hasScanPermission())) throw new PermissionError();
     headFailed = true;
   }
 
@@ -176,12 +241,14 @@ async function checkUrl(url) {
 
   // Any HEAD response other than 2xx (or a failed HEAD) must be confirmed with GET.
   if (!isOnline()) throw new OfflineError();
+  if (!(await hasScanPermission())) throw new PermissionError();
 
   let response;
   try {
     response = await fetchWithTimeout(url, { method: 'GET' });
   } catch (getErr) {
     if (!isOnline()) throw new OfflineError();
+    if (!(await hasScanPermission())) throw new PermissionError();
     return { url, status: 0, ...classifyFetchError(getErr) };
   }
 
@@ -573,6 +640,7 @@ function snapshotScanState() {
     results: scanState.results,
     currentBatch: scanState.currentBatch,
     scanId: scanState.scanId,
+    pausedReason: scanState.pausedReason || null,
     schemaVersion: SCAN_SCHEMA_VERSION,
     timestamp: Date.now(),
   };
@@ -758,6 +826,7 @@ async function initializeScanState() {
     scanState.results = Array.isArray(saved.results) ? saved.results : [];
     scanState.currentBatch = saved.currentBatch || 0;
     scanState.scanId = saved.scanId || null;
+    scanState.pausedReason = saved.pausedReason || null;
   } else if (Array.isArray(data.scrubScanResults)) {
     scanState.results = data.scrubScanResults;
     scanState.total = data.scrubScanMeta?.total || 0;
@@ -813,6 +882,32 @@ function ensureInitialized() {
   return scanInitPromise;
 }
 
+async function pauseForPermission() {
+  if (scanState.status !== 'running' && scanState.status !== 'paused') return false;
+  scanState.status = 'paused';
+  scanState.pausedReason = 'permission';
+  try {
+    await saveScanState();
+  } catch {
+    // Keep the in-memory paused state.
+  }
+  await clearResumeAlarm();
+  broadcastProgress(false);
+  return true;
+}
+
+async function pauseForOffline() {
+  scanState.status = 'paused';
+  scanState.pausedReason = 'offline';
+  try {
+    await saveScanState();
+  } catch {
+    // Keep the in-memory paused state.
+  }
+  await ensureResumeAlarm();
+  broadcastProgress(false);
+}
+
 function startScanLoop() {
   if (scanRunPromise) return;
   scanRunPromise = runScanLoop().finally(() => {
@@ -831,12 +926,14 @@ async function runScanLoop() {
       }
       if (scanState.status !== 'running') return;
 
+      if (!(await hasScanPermission())) {
+        await pauseForPermission();
+        return;
+      }
+
       if (!isOnline()) {
         // Pause instead of marking links as failed while offline.
-        scanState.status = 'paused';
-        try { await saveScanState(); } catch { /* ignore */ }
-        await ensureResumeAlarm();
-        broadcastProgress(false);
+        await pauseForOffline();
         return;
       }
 
@@ -868,11 +965,12 @@ async function runScanLoop() {
           )
         );
       } catch (err) {
+        if (err instanceof PermissionError) {
+          await pauseForPermission();
+          return;
+        }
         if (err instanceof OfflineError) {
-          scanState.status = 'paused';
-          try { await saveScanState(); } catch { /* ignore */ }
-          await ensureResumeAlarm();
-          broadcastProgress(false);
+          await pauseForOffline();
           return;
         }
         throw err;
@@ -885,6 +983,12 @@ async function runScanLoop() {
         return;
       }
       if (scanState.status !== 'running') return;
+
+      if (!(await hasScanPermission())) {
+        // Discard the whole batch: a missing permission must never mark links dead.
+        await pauseForPermission();
+        return;
+      }
 
       scanState.results = dedupeResultsById([...scanState.results, ...batchResults]);
       scanState.nextIndex += batch.length;
@@ -940,9 +1044,14 @@ async function runScanLoop() {
     await clearResumeAlarm();
     broadcastProgress(true);
   } catch (err) {
+    if (err instanceof PermissionError) {
+      await pauseForPermission();
+      return;
+    }
     console.error('Bookmark Scrub: scan loop failed', err);
     if (!cancelRequested && scanState.status !== 'cancelled') {
       scanState.status = 'paused';
+      scanState.pausedReason = 'error';
       try { await saveScanState(); } catch { /* ignore */ }
       await ensureResumeAlarm();
       broadcastProgress(false);
@@ -956,6 +1065,13 @@ function startScan(bookmarkIds) {
     await ensureInitialized();
     if (scanRunPromise || scanState.status === 'running' || scanState.status === 'paused') {
       return { success: false, error: 'Ya hay un escaneo en curso o pausado' };
+    }
+    if (!(await hasScanPermission())) {
+      return {
+        success: false,
+        permissionRequired: true,
+        error: 'Se necesita permiso de acceso a los sitios web para escanear',
+      };
     }
 
     let tree;
@@ -983,6 +1099,7 @@ function startScan(bookmarkIds) {
       duplicates: [],
       currentBatch: 0,
       scanId: `scan-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      pausedReason: null,
     };
 
     try {
@@ -1020,6 +1137,7 @@ async function cancelScan() {
     }
     cancelRequested = true;
     scanState.status = 'cancelled';
+    scanState.pausedReason = null;
     try {
       await saveScanState();
     } catch (err) {
@@ -1034,14 +1152,38 @@ async function cancelScan() {
 async function resumeScan() {
   return withScanControl(async () => {
     await ensureInitialized();
-    if (scanRunPromise) {
-      return { success: true, alreadyRunning: true };
-    }
     if (scanState.status !== 'paused' && scanState.status !== 'running') {
       return { success: false, error: 'No hay escaneo para reanudar' };
     }
+    if (!(await hasScanPermission())) {
+      scanState.status = 'paused';
+      scanState.pausedReason = 'permission';
+      try { await saveScanState(); } catch { /* ignore */ }
+      await clearResumeAlarm();
+      broadcastProgress(false);
+      return { success: true, paused: true, permissionRequired: true };
+    }
+    if (scanRunPromise) {
+      if (scanState.status !== 'paused') {
+        return { success: true, alreadyRunning: true };
+      }
+      // A permission/offline pause can happen while the old loop is still
+      // finishing its delay or request. Let it stop before starting a new one.
+      await scanRunPromise.catch(() => {});
+      if (scanState.status !== 'paused') {
+        return { success: true, alreadyRunning: true };
+      }
+      if (!(await hasScanPermission())) {
+        scanState.pausedReason = 'permission';
+        try { await saveScanState(); } catch { /* ignore */ }
+        await clearResumeAlarm();
+        broadcastProgress(false);
+        return { success: true, paused: true, permissionRequired: true };
+      }
+    }
     if (!isOnline()) {
       scanState.status = 'paused';
+      scanState.pausedReason = 'offline';
       try { await saveScanState(); } catch { /* ignore */ }
       await ensureResumeAlarm();
       broadcastProgress(false);
@@ -1049,6 +1191,7 @@ async function resumeScan() {
     }
     cancelRequested = false;
     scanState.status = 'running';
+    scanState.pausedReason = null;
     try {
       await saveScanState();
     } catch (err) {
@@ -1064,13 +1207,53 @@ async function resumeIfNeeded() {
   await ensureInitialized();
   if (scanState.status !== 'paused' && scanState.status !== 'running') return;
   if (scanRunPromise) return;
+  if (!(await hasScanPermission())) {
+    scanState.status = 'paused';
+    scanState.pausedReason = 'permission';
+    try { await saveScanState(); } catch { /* ignore */ }
+    await clearResumeAlarm();
+    broadcastProgress(false);
+    return;
+  }
   if (!isOnline()) {
     scanState.status = 'paused';
+    scanState.pausedReason = 'offline';
     try { await saveScanState(); } catch { /* ignore */ }
     await ensureResumeAlarm();
     return;
   }
   await resumeScan();
+}
+
+// Permission events are processed in order. The pending-scan flag is consumed
+// before starting the scan, so a scan can never start twice.
+let permissionEventChain = Promise.resolve();
+
+function handlePermissionChange(task) {
+  const run = permissionEventChain.then(task, task);
+  permissionEventChain = run.then(() => undefined, () => undefined);
+  return run;
+}
+
+async function onScanPermissionAdded() {
+  await ensureInitialized();
+  if (!(await hasScanPermission())) return;
+  const pending = await takeValidPendingScanRequest();
+  if (pending) {
+    await startScan(pending.bookmarkIds);
+    return;
+  }
+  if (scanState.status === 'paused' && scanState.pausedReason === 'permission') {
+    await resumeScan();
+  }
+}
+
+async function onScanPermissionRemoved() {
+  await ensureInitialized();
+  if (await hasScanPermission()) return;
+  if (scanState.status === 'running' || scanState.status === 'paused') {
+    await pauseForPermission();
+  }
 }
 
 // -----------------------------------------------------------
@@ -1101,6 +1284,18 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return true;
     }
 
+    case 'requestScanPermission': {
+      (async () => {
+        try {
+          const pending = await storePendingScanRequest(message.bookmarkIds);
+          sendResponse({ success: true, expiresAt: pending.expiresAt });
+        } catch (err) {
+          sendResponse({ success: false, error: err.message });
+        }
+      })();
+      return true;
+    }
+
     case 'startScan': {
       (async () => {
         try {
@@ -1126,6 +1321,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             total: scanState.total,
             checked: scanState.checked,
             results: scanState.results,
+            pausedReason: scanState.pausedReason || null,
+            permissionGranted: await hasScanPermission(),
           });
         } catch (err) {
           sendResponse({ success: false, error: err.message });
@@ -1261,6 +1458,7 @@ function broadcastProgress(completed) {
     paused: scanState.status === 'paused',
     completed: !!completed || scanState.status === 'completed',
     status: scanState.status,
+    pausedReason: scanState.pausedReason || null,
   }).catch(() => {
     // The popup may be closed; that is expected.
   });
@@ -1285,3 +1483,15 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
   await ensureInitialized();
   await resumeIfNeeded();
 });
+
+if (chrome.permissions?.onAdded) {
+  chrome.permissions.onAdded.addListener((permissions) => {
+    handlePermissionChange(() => onScanPermissionAdded(permissions));
+  });
+}
+
+if (chrome.permissions?.onRemoved) {
+  chrome.permissions.onRemoved.addListener((permissions) => {
+    handlePermissionChange(() => onScanPermissionRemoved(permissions));
+  });
+}

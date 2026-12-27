@@ -1,0 +1,595 @@
+{
+  "appName": {
+    "message": "Bookmark Scrub"
+  },
+  "appTitleFull": {
+    "message": "Bookmark Scrub — Full view"
+  },
+  "extensionDescription": {
+    "message": "Scan, review and clean your bookmarks. Finds dead links, redirects, server errors and duplicates."
+  },
+  "openFullPage": {
+    "message": "Full view"
+  },
+  "openFullPageTitle": {
+    "message": "Open in full tab"
+  },
+  "exportBackup": {
+    "message": "Export backup"
+  },
+  "exportBackupTitle": {
+    "message": "Download all bookmarks and folders"
+  },
+  "undo": {
+    "message": "Undo"
+  },
+  "undoTitle": {
+    "message": "Restore the last deletion"
+  },
+  "scanAll": {
+    "message": "Scan all"
+  },
+  "scanAgain": {
+    "message": "Scan again"
+  },
+  "cancel": {
+    "message": "Cancel"
+  },
+  "statTotal": {
+    "message": "Total"
+  },
+  "statChecked": {
+    "message": "Checked"
+  },
+  "statDead": {
+    "message": "Dead"
+  },
+  "statErrors": {
+    "message": "Unverified"
+  },
+  "statRedirects": {
+    "message": "Redirects"
+  },
+  "statDupes": {
+    "message": "Duplicates"
+  },
+  "starting": {
+    "message": "Starting..."
+  },
+  "startingScan": {
+    "message": "Starting scan..."
+  },
+  "tabProblems": {
+    "message": "Problems"
+  },
+  "tabDuplicates": {
+    "message": "Duplicates"
+  },
+  "tabAll": {
+    "message": "All"
+  },
+  "emptyTitle": {
+    "message": "Let's check your bookmarks"
+  },
+  "emptyText": {
+    "message": "Scan each link to see which ones still work, which are dead, redirect or have errors."
+  },
+  "emptyHint": {
+    "message": "With ~1700 bookmarks it can take a few minutes. Hang in there 🙌"
+  },
+  "startScan": {
+    "message": "Start scan"
+  },
+  "loadingBookmarks": {
+    "message": "Loading bookmarks..."
+  },
+  "sectionDead": {
+    "message": "Dead"
+  },
+  "sectionErrors": {
+    "message": "Could not check"
+  },
+  "sectionRedirects": {
+    "message": "Redirects"
+  },
+  "sectionAuth": {
+    "message": "Restricted access"
+  },
+  "sectionOk": {
+    "message": "Working"
+  },
+  "selectAll": {
+    "message": "Select all"
+  },
+  "selectAllFeminine": {
+    "message": "Select all"
+  },
+  "selectAllExactDuplicates": {
+    "message": "Select exact duplicates"
+  },
+  "cleanSelected": {
+    "message": "🗑 Clean selected"
+  },
+  "duplicatesEmpty": {
+    "message": "No duplicates found yet. Scan first."
+  },
+  "allEmpty": {
+    "message": "Scan first to see all bookmarks."
+  },
+  "selectDead": {
+    "message": "Select dead"
+  },
+  "selectDupes": {
+    "message": "Select duplicates"
+  },
+  "deselectAll": {
+    "message": "Deselect all"
+  },
+  "selectedZero": {
+    "message": "0 selected"
+  },
+  "selectedOne": {
+    "message": "1 selected"
+  },
+  "selectedOther": {
+    "message": "$COUNT$ selected",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "confirmTitle": {
+    "message": "🗑 Delete bookmarks?"
+  },
+  "confirmDefaultText": {
+    "message": "They will be permanently deleted."
+  },
+  "delete": {
+    "message": "Delete"
+  },
+  "permissionTitle": {
+    "message": "Permission to check your links"
+  },
+  "permissionText": {
+    "message": "Bookmark Scrub needs access to websites to check whether each saved link still works. Requests are sent without cookies and nothing is sent to any server of ours."
+  },
+  "allowAndScan": {
+    "message": "Allow and scan"
+  },
+  "notNow": {
+    "message": "Not now"
+  },
+  "permissionNote": {
+    "message": "No website access. You can allow it later by pressing “Scan all” again and choosing “Allow and scan”, or in chrome://extensions → Bookmark Scrub → Details → Site access."
+  },
+  "scanCompletedLabel": {
+    "message": "Completed: $COUNT$ checked",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "scanProgressLabel": {
+    "message": "$CHECKED$ / $TOTAL$ ($PERCENT$%)",
+    "placeholders": {
+      "checked": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      },
+      "percent": {
+        "content": "$3"
+      }
+    }
+  },
+  "scanCanceled": {
+    "message": "Scan canceled"
+  },
+  "scanCompleteProblemsOne": {
+    "message": "✨ Scan complete. 1 bookmark with problems found."
+  },
+  "scanCompleteProblemsOther": {
+    "message": "✨ Scan complete. $COUNT$ bookmarks with problems found.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "scanCompleteOk": {
+    "message": "✅ Scan complete. No serious problems."
+  },
+  "pausedOffline": {
+    "message": "Scan paused (offline). It will resume automatically."
+  },
+  "pausedPermission": {
+    "message": "Scan paused: website access permission was removed. Results were kept."
+  },
+  "pausedError": {
+    "message": "Scan paused by an unexpected error. It will resume automatically."
+  },
+  "none": {
+    "message": "None"
+  },
+  "untitled": {
+    "message": "(untitled)"
+  },
+  "duplicateExact": {
+    "message": "Exact duplicate"
+  },
+  "duplicatePossible": {
+    "message": "Possible duplicate"
+  },
+  "duplicateCopies": {
+    "message": "$COUNT$ copies",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "duplicateAllDeadSuffix": {
+    "message": " · all dead"
+  },
+  "duplicateKeepBadge": {
+    "message": "✓ Keep"
+  },
+  "folderRoot": {
+    "message": "root"
+  },
+  "selectBookmarkAria": {
+    "message": "Select $TITLE$",
+    "placeholders": {
+      "title": {
+        "content": "$1"
+      }
+    }
+  },
+  "selectDuplicateAria": {
+    "message": "Select duplicate $TITLE$",
+    "placeholders": {
+      "title": {
+        "content": "$1"
+      }
+    }
+  },
+  "confirmDeleteOne": {
+    "message": "Will delete 1 bookmark.$EXTRA$ You can undo it with “Undo”. Are you sure?",
+    "placeholders": {
+      "extra": {
+        "content": "$1"
+      }
+    }
+  },
+  "confirmDeleteOther": {
+    "message": "Will delete $COUNT$ bookmarks.$EXTRA$ You can undo it with “Undo”. Are you sure?",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "extra": {
+        "content": "$2"
+      }
+    }
+  },
+  "confirmProtectedOne": {
+    "message": " One copy from 1 duplicate group will be kept."
+  },
+  "confirmProtectedOther": {
+    "message": " One copy from $COUNT$ duplicate groups will be kept.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "confirmAllDeadOne": {
+    "message": " All bookmarks in 1 duplicate group are confirmed dead: all copies will be deleted, none kept."
+  },
+  "confirmAllDeadOther": {
+    "message": " All bookmarks in $COUNT$ duplicate groups are confirmed dead: all copies will be deleted, none kept.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "deleting": {
+    "message": "Deleting..."
+  },
+  "errorDeleting": {
+    "message": "Error deleting: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "errorExporting": {
+    "message": "Error exporting: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "invalidResponse": {
+    "message": "invalid response"
+  },
+  "exportSuccess": {
+    "message": "💾 Backup exported."
+  },
+  "errorUndoing": {
+    "message": "Error undoing: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "errorStartingScan": {
+    "message": "Error starting scan"
+  },
+  "errorDeleteDuringScan": {
+    "message": "Cannot delete while a scan is running or paused"
+  },
+  "errorUndoDuringScan": {
+    "message": "Cannot undo while a scan is running or paused"
+  },
+  "errorBookmarkNotFound": {
+    "message": "Bookmark not found"
+  },
+  "errorSnapshotSaveFailed": {
+    "message": "Could not save the backup before deleting: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "errorRecoverRootNotFound": {
+    "message": "Could not find a root folder to recover bookmarks"
+  },
+  "errorNoUndo": {
+    "message": "There are no deletions to undo"
+  },
+  "errorRestoreNoneOne": {
+    "message": "Could not restore any bookmarks (1 pending)"
+  },
+  "errorRestoreNoneOther": {
+    "message": "Could not restore any bookmarks ($COUNT$ pending)",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "errorAlreadyScanning": {
+    "message": "A scan is already running or paused"
+  },
+  "errorPermissionNeeded": {
+    "message": "Website access permission is needed to scan"
+  },
+  "errorNoScanResume": {
+    "message": "There is no scan to resume"
+  },
+  "recoveredFolderTitle": {
+    "message": "Bookmark Scrub - Recovered"
+  },
+  "labelOk": {
+    "message": "OK"
+  },
+  "labelRedirectOk": {
+    "message": "Redirects (→ 200)"
+  },
+  "labelRedirectStatus": {
+    "message": "Redirects ($STATUS$)",
+    "placeholders": {
+      "status": {
+        "content": "$1"
+      }
+    }
+  },
+  "labelNotFound": {
+    "message": "Not found (404)"
+  },
+  "labelGone": {
+    "message": "Gone (410)"
+  },
+  "labelUnverifiedStatus": {
+    "message": "Could not check ($STATUS$)",
+    "placeholders": {
+      "status": {
+        "content": "$1"
+      }
+    }
+  },
+  "labelMalformedUrl": {
+    "message": "Malformed URL"
+  },
+  "labelInvalidUrl": {
+    "message": "Invalid URL"
+  },
+  "labelSkippedProtocol": {
+    "message": "Skipped protocol: $PROTOCOL$",
+    "placeholders": {
+      "protocol": {
+        "content": "$1"
+      }
+    }
+  },
+  "labelTimeout": {
+    "message": "Could not check (timeout)"
+  },
+  "labelNetworkError": {
+    "message": "Could not check (network error)"
+  },
+  "deleteErrorPrefix": {
+    "message": "Error: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "deleteErrorFallback": {
+    "message": "could not delete"
+  },
+  "deleteResultOne": {
+    "message": "🧹 1 bookmark deleted."
+  },
+  "deleteResultOther": {
+    "message": "🧹 $COUNT$ bookmarks deleted.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "deleteResultKeptSuffixOne": {
+    "message": " Kept 1 bookmark: $PARTS$.",
+    "placeholders": {
+      "parts": {
+        "content": "$1"
+      }
+    }
+  },
+  "deleteResultKeptSuffixOther": {
+    "message": " Kept $COUNT$ bookmarks: $PARTS$.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "parts": {
+        "content": "$2"
+      }
+    }
+  },
+  "deletePartDuplicateOne": {
+    "message": "1 by duplicate protection"
+  },
+  "deletePartDuplicateOther": {
+    "message": "$COUNT$ by duplicate protection",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "deletePartKeepOne": {
+    "message": "1 marked to keep"
+  },
+  "deletePartKeepOther": {
+    "message": "$COUNT$ marked to keep",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "deletePartFailedOne": {
+    "message": "1 could not be deleted"
+  },
+  "deletePartFailedOther": {
+    "message": "$COUNT$ could not be deleted",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "undoErrorPrefix": {
+    "message": "Could not undo: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "undoErrorFallback": {
+    "message": "could not undo"
+  },
+  "undoPartialOneOne": {
+    "message": "Restored 1 bookmark, but 1 could not be restored and remains pending."
+  },
+  "undoPartialOneOther": {
+    "message": "Restored 1 bookmark, but $FAILED$ could not be restored and remain pending.",
+    "placeholders": {
+      "failed": {
+        "content": "$1"
+      }
+    }
+  },
+  "undoPartialOtherOne": {
+    "message": "Restored $RESTORED$ bookmarks, but 1 could not be restored and remains pending.",
+    "placeholders": {
+      "restored": {
+        "content": "$1"
+      }
+    }
+  },
+  "undoPartialOtherOther": {
+    "message": "Restored $RESTORED$ bookmarks, but $FAILED$ could not be restored and remain pending.",
+    "placeholders": {
+      "restored": {
+        "content": "$1"
+      },
+      "failed": {
+        "content": "$2"
+      }
+    }
+  },
+  "undoSuccessOne": {
+    "message": "↩️ 1 bookmark restored."
+  },
+  "undoSuccessOther": {
+    "message": "↩️ $COUNT$ bookmarks restored.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "backupFileTitle": {
+    "message": "Bookmarks"
+  },
+  "backupFileComment": {
+    "message": "This is an automatically generated file. It will be read and overwritten. DO NOT EDIT!"
+  },
+  "backupGeneratedOn": {
+    "message": "Generated: $DATE$",
+    "placeholders": {
+      "date": {
+        "content": "$1"
+      }
+    }
+  },
+  "backupFilenamePrefix": {
+    "message": "bookmark-scrub-backup"
+  },
+  "errorLoadingData": {
+    "message": "Could not load data: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "errorUpdatingData": {
+    "message": "Could not update data: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "warnDeleteErrors": {
+    "message": "Some bookmarks could not be deleted"
+  },
+  "warnUndoErrors": {
+    "message": "Some bookmarks could not be restored"
+  }
+}

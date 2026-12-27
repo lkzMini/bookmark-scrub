@@ -10,8 +10,13 @@ test('popup.js does not use innerHTML or HTML-string insertion APIs', async () =
 test('confirmation dialog mentions the all-dead duplicate exception', async () => {
   const source = await readFile(new URL('../popup.js', import.meta.url), 'utf8');
   assert.match(source, /getDuplicateSelectionWarnings/);
-  assert.match(source, /confirmados como caídos/);
+  assert.match(source, /confirmAllDeadOne/);
+  assert.match(source, /confirmAllDeadOther/);
   assert.match(source, /allBookmarksConfirmedDead/);
+  const es = JSON.parse(await readFile(new URL('../_locales/es/messages.json', import.meta.url), 'utf8'));
+  const en = JSON.parse(await readFile(new URL('../_locales/en/messages.json', import.meta.url), 'utf8'));
+  assert.match(es.confirmAllDeadOther.message, /confirmados como caídos/);
+  assert.match(en.confirmAllDeadOther.message, /confirmed dead/);
 });
 
 test('executeClean reports kept bookmarks and refreshes all views from background', async () => {

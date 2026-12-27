@@ -114,10 +114,11 @@
 - [x] Fake Chrome extended with `permissions` API and permission event triggers; tests added in `tests/permissions.test.js`.
 
 ### Step 2 - English and Spanish
-- [ ] Move all visible text to `_locales/en/messages.json` and `_locales/es/messages.json`.
-- [ ] Use `chrome.i18n.getMessage`, shared `data-i18n` helper, and page `lang` attribute.
-- [ ] Cover all UI, results, plurals, dates, numbers, export file and recovered folder; reuse legacy Spanish recovered folder.
-- [ ] Add i18n completeness tests.
+- [x] Moved all visible text to `_locales/en/messages.json` and `_locales/es/messages.json`; English is the default locale and manifest name/description/action title use `__MSG_` keys.
+- [x] Added `lib/i18n.js` with `chrome.i18n.getMessage`, locale-aware number/date formatting, and one shared `applyI18n` helper that fills `data-i18n`, `data-i18n-title`, `data-i18n-aria-label` and sets the page `lang`.
+- [x] Localized buttons, notices, errors, confirmations, results, plurals, dates, numbers, titles, aria labels, backup HTML and filename, and the recovered folder.
+- [x] Stored results without `labelKey` still render their old labels; existing Spanish recovery folder `"Bookmark Scrub - Recuperados"` is found and reused before creating a new localized folder.
+- [x] Fake Chrome now provides `i18n` with locale switching; tests in `tests/i18n.test.js` check both catalogs have the same keys/placeholders, no key is missing or unused, no hardcoded visible page text exists, and English/Spanish outputs work.
 
 ### Step 3 - Details
 - [ ] Lock delete/undo in every open window during a scan.

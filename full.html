@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Bookmark Scrub — Vista Completa</title>
+  <title data-i18n="appTitleFull"></title>
   <link rel="stylesheet" href="full.css" />
 </head>
 <body>
@@ -11,14 +11,14 @@
   <!-- ===== HEADER ===== -->
   <header id="app-header">
     <div class="header-left">
-      <span class="logo">🧹</span>
-      <h1>Bookmark Scrub</h1>
+      <span class="logo" aria-hidden="true">🧹</span>
+      <h1 data-i18n="appName"></h1>
     </div>
     <div class="header-actions">
-      <button id="btnExport" class="btn btn-secondary" title="Descargar todos los marcadores y carpetas">Exportar respaldo</button>
-      <button id="btnUndo" class="btn btn-secondary" title="Restaurar la última eliminación">Deshacer</button>
-      <button id="btnScan" class="btn btn-primary">Escanear todo</button>
-      <button id="btnCancel" class="btn btn-secondary" style="display:none">Cancelar</button>
+      <button id="btnExport" class="btn btn-secondary" data-i18n="exportBackup" data-i18n-title="exportBackupTitle"></button>
+      <button id="btnUndo" class="btn btn-secondary" data-i18n="undo" data-i18n-title="undoTitle"></button>
+      <button id="btnScan" class="btn btn-primary" data-i18n="scanAll"></button>
+      <button id="btnCancel" class="btn btn-secondary" style="display:none" data-i18n="cancel"></button>
     </div>
   </header>
 
@@ -26,27 +26,27 @@
   <section id="stats-bar">
     <div class="stat">
       <span class="stat-value" id="statTotal">—</span>
-      <span class="stat-label">Total</span>
+      <span class="stat-label" data-i18n="statTotal"></span>
     </div>
     <div class="stat">
       <span class="stat-value" id="statChecked">—</span>
-      <span class="stat-label">Verificados</span>
+      <span class="stat-label" data-i18n="statChecked"></span>
     </div>
     <div class="stat stat-problem">
       <span class="stat-value" id="statDead">—</span>
-      <span class="stat-label">Caídos</span>
+      <span class="stat-label" data-i18n="statDead"></span>
     </div>
     <div class="stat stat-problem">
       <span class="stat-value" id="statErrors">—</span>
-      <span class="stat-label">Sin verificar</span>
+      <span class="stat-label" data-i18n="statErrors"></span>
     </div>
     <div class="stat stat-problem">
       <span class="stat-value" id="statRedirects">—</span>
-      <span class="stat-label">Redirecciones</span>
+      <span class="stat-label" data-i18n="statRedirects"></span>
     </div>
     <div class="stat stat-dupes">
       <span class="stat-value" id="statDupes">—</span>
-      <span class="stat-label">Duplicados</span>
+      <span class="stat-label" data-i18n="statDupes"></span>
     </div>
   </section>
 
@@ -55,19 +55,19 @@
     <div class="progress-bar">
       <div id="progressFill" class="progress-fill"></div>
     </div>
-    <span id="progressLabel" class="progress-label">Iniciando...</span>
+    <span id="progressLabel" class="progress-label" data-i18n="starting"></span>
   </div>
 
   <!-- ===== TABS ===== -->
   <nav id="tab-bar">
     <button class="tab active" data-tab="problems" id="tabProblems">
-      Problemas <span id="badgeProblems" class="badge">0</span>
+      <span data-i18n="tabProblems"></span> <span id="badgeProblems" class="badge">0</span>
     </button>
     <button class="tab" data-tab="duplicates" id="tabDuplicates">
-      Duplicados <span id="badgeDuplicates" class="badge">0</span>
+      <span data-i18n="tabDuplicates"></span> <span id="badgeDuplicates" class="badge">0</span>
     </button>
     <button class="tab" data-tab="all" id="tabAll">
-      Todos
+      <span data-i18n="tabAll"></span>
     </button>
   </nav>
 
@@ -76,32 +76,30 @@
 
     <!-- Permission explanation / before first scan -->
     <section id="permission-panel" class="permission-panel" style="display:none" role="region" aria-labelledby="permissionTitle">
-      <div class="permission-icon">🔐</div>
-      <h2 id="permissionTitle">Permiso para comprobar tus links</h2>
-      <p>Bookmark Scrub necesita acceso a los sitios web para comprobar si cada link guardado sigue funcionando. Las solicitudes se envían sin cookies y nada se envía a ningún servidor nuestro.</p>
+      <div class="permission-icon" aria-hidden="true">🔐</div>
+      <h2 id="permissionTitle" data-i18n="permissionTitle"></h2>
+      <p data-i18n="permissionText"></p>
       <p id="permissionStatus" class="permission-status" style="display:none"></p>
       <div class="permission-actions">
-        <button id="btnAllowScan" class="btn btn-primary">Permitir y escanear</button>
-        <button id="btnPermissionNotNow" class="btn btn-secondary">Ahora no</button>
+        <button id="btnAllowScan" class="btn btn-primary" data-i18n="allowAndScan"></button>
+        <button id="btnPermissionNotNow" class="btn btn-secondary" data-i18n="notNow"></button>
       </div>
     </section>
     <p id="permission-note" class="permission-note" style="display:none"></p>
 
     <!-- Empty state / before scan -->
     <div id="empty-state" class="empty-state">
-      <div class="empty-icon">🧹</div>
-      <h2>Analicemos tus marcadores</h2>
-      <p>Escané cada link para saber cuáles siguen vivos, cuáles están caídos, redirigen o tienen errores.</p>
-      <p class="empty-hint">Con ~1700 marcadores puede tomar unos minutos. Paciencia 🙌</p>
-      <button id="btnScanEmpty" class="btn btn-primary btn-large">
-        Comenzar escaneo
-      </button>
+      <div class="empty-icon" aria-hidden="true">🧹</div>
+      <h2 data-i18n="emptyTitle"></h2>
+      <p data-i18n="emptyText"></p>
+      <p class="empty-hint" data-i18n="emptyHint"></p>
+      <button id="btnScanEmpty" class="btn btn-primary btn-large" data-i18n="startScan"></button>
     </div>
 
     <!-- Loading state -->
     <div id="loading-state" class="empty-state" style="display:none">
-      <div class="spinner"></div>
-      <h2>Cargando marcadores...</h2>
+      <div class="spinner" aria-hidden="true"></div>
+      <h2 data-i18n="loadingBookmarks"></h2>
     </div>
 
     <!-- ===== TAB: PROBLEMS (default) ===== -->
@@ -109,15 +107,15 @@
 
       <details class="result-section" id="section-dead" open>
         <summary class="section-header">
-          <span class="section-icon">💀</span>
-          <span class="section-title">Caídos</span>
+          <span class="section-icon" aria-hidden="true">💀</span>
+          <span class="section-title" data-i18n="sectionDead"></span>
           <span class="section-count" id="count-dead">0</span>
-          <span class="section-toggle">▼</span>
+          <span class="section-toggle" aria-hidden="true">▼</span>
         </summary>
         <div class="section-actions">
           <label class="select-all-label">
             <input type="checkbox" class="select-all" data-section="dead" />
-            Seleccionar todos
+            <span data-i18n="selectAll"></span>
           </label>
         </div>
         <div id="list-dead" class="bookmark-list"></div>
@@ -125,15 +123,15 @@
 
       <details class="result-section" id="section-errors" open>
         <summary class="section-header">
-          <span class="section-icon">⚠️</span>
-          <span class="section-title">No se pudo comprobar</span>
+          <span class="section-icon" aria-hidden="true">⚠️</span>
+          <span class="section-title" data-i18n="sectionErrors"></span>
           <span class="section-count" id="count-errors">0</span>
-          <span class="section-toggle">▼</span>
+          <span class="section-toggle" aria-hidden="true">▼</span>
         </summary>
         <div class="section-actions">
           <label class="select-all-label">
             <input type="checkbox" class="select-all" data-section="errors" />
-            Seleccionar todos
+            <span data-i18n="selectAll"></span>
           </label>
         </div>
         <div id="list-errors" class="bookmark-list"></div>
@@ -141,15 +139,15 @@
 
       <details class="result-section" id="section-redirects">
         <summary class="section-header">
-          <span class="section-icon">🔀</span>
-          <span class="section-title">Redirecciones</span>
+          <span class="section-icon" aria-hidden="true">🔀</span>
+          <span class="section-title" data-i18n="sectionRedirects"></span>
           <span class="section-count" id="count-redirects">0</span>
-          <span class="section-toggle">▶</span>
+          <span class="section-toggle" aria-hidden="true">▶</span>
         </summary>
         <div class="section-actions">
           <label class="select-all-label">
             <input type="checkbox" class="select-all" data-section="redirects" />
-            Seleccionar todas
+            <span data-i18n="selectAllFeminine"></span>
           </label>
         </div>
         <div id="list-redirects" class="bookmark-list"></div>
@@ -157,15 +155,15 @@
 
       <details class="result-section" id="section-auth">
         <summary class="section-header">
-          <span class="section-icon">🔒</span>
-          <span class="section-title">Acceso restringido</span>
+          <span class="section-icon" aria-hidden="true">🔒</span>
+          <span class="section-title" data-i18n="sectionAuth"></span>
           <span class="section-count" id="count-auth">0</span>
-          <span class="section-toggle">▶</span>
+          <span class="section-toggle" aria-hidden="true">▶</span>
         </summary>
         <div class="section-actions">
           <label class="select-all-label">
             <input type="checkbox" class="select-all" data-section="auth" />
-            Seleccionar todos
+            <span data-i18n="selectAll"></span>
           </label>
         </div>
         <div id="list-auth" class="bookmark-list"></div>
@@ -173,10 +171,10 @@
 
       <details class="result-section" id="section-ok">
         <summary class="section-header">
-          <span class="section-icon">✅</span>
-          <span class="section-title">Funcionan</span>
+          <span class="section-icon" aria-hidden="true">✅</span>
+          <span class="section-title" data-i18n="sectionOk"></span>
           <span class="section-count" id="count-ok">0</span>
-          <span class="section-toggle">▶</span>
+          <span class="section-toggle" aria-hidden="true">▶</span>
         </summary>
         <div class="bookmark-list" id="list-ok"></div>
       </details>
@@ -187,15 +185,13 @@
       <div class="duplicates-toolbar" id="dupesToolbar" style="display:none">
         <label class="select-all-label">
           <input type="checkbox" id="selectAllDupes" />
-          Seleccionar duplicados exactos
+          <span data-i18n="selectAllExactDuplicates"></span>
         </label>
-        <button id="btnCleanDupes" class="btn btn-danger btn-sm">
-          🗑 Limpiar seleccionados
-        </button>
+        <button id="btnCleanDupes" class="btn btn-danger btn-sm" data-i18n="cleanSelected"></button>
       </div>
       <div id="duplicates-content">
         <div class="empty-state" id="duplicates-empty">
-          <p>Aún no se detectaron duplicados. Escaneá primero.</p>
+          <p data-i18n="duplicatesEmpty"></p>
         </div>
         <div id="duplicates-list"></div>
       </div>
@@ -205,7 +201,7 @@
     <div id="tabContent-all" class="tab-content">
       <div id="all-content">
         <div class="empty-state" id="all-empty">
-          <p>Escaneá primero para ver todos los marcadores.</p>
+          <p data-i18n="allEmpty"></p>
         </div>
         <div id="all-list"></div>
       </div>
@@ -216,32 +212,30 @@
   <!-- ===== BOTTOM ACTION BAR ===== -->
   <footer id="action-bar" style="display:none">
     <div class="action-info">
-      <span id="selectedCount">0</span> seleccionados
+      <span id="selectedInfo" aria-live="polite" data-i18n="selectedZero"></span>
     </div>
     <div class="action-buttons">
-      <button id="btnSelectDead" class="btn btn-sm">Seleccionar caídos</button>
-      <button id="btnSelectDupes" class="btn btn-sm">Seleccionar duplicados</button>
-      <button id="btnDeselectAll" class="btn btn-sm">Deseleccionar todo</button>
-      <button id="btnClean" class="btn btn-danger">
-        🗑 Limpiar seleccionados
-      </button>
+      <button id="btnSelectDead" class="btn btn-sm" data-i18n="selectDead"></button>
+      <button id="btnSelectDupes" class="btn btn-sm" data-i18n="selectDupes"></button>
+      <button id="btnDeselectAll" class="btn btn-sm" data-i18n="deselectAll"></button>
+      <button id="btnClean" class="btn btn-danger" data-i18n="cleanSelected"></button>
     </div>
   </footer>
 
   <!-- ===== OVERLAY CONFIRMATION ===== -->
-  <div id="confirmOverlay" class="overlay" style="display:none">
+  <div id="confirmOverlay" class="overlay" style="display:none" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
     <div class="overlay-content">
-      <h3>🗑 ¿Eliminar marcadores?</h3>
-      <p id="confirmText">Se eliminarán permanentemente.</p>
+      <h3 id="confirmTitle" data-i18n="confirmTitle"></h3>
+      <p id="confirmText" data-i18n="confirmDefaultText"></p>
       <div class="overlay-actions">
-        <button id="confirmCancel" class="btn btn-secondary">Cancelar</button>
-        <button id="confirmOk" class="btn btn-danger">Eliminar</button>
+        <button id="confirmCancel" class="btn btn-secondary" data-i18n="cancel"></button>
+        <button id="confirmOk" class="btn btn-danger" data-i18n="delete"></button>
       </div>
     </div>
   </div>
 
   <!-- Toast notification -->
-  <div id="toast" class="toast" style="display:none"></div>
+  <div id="toast" class="toast" style="display:none" role="status" aria-live="polite"></div>
 
   <script type="module" src="popup.js"></script>
 </body>

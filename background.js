@@ -17,8 +17,10 @@ import {
   findDuplicates,
   buildBookmarkBackupHtml,
   allBookmarksConfirmedDead,
+  resultLabel,
   SCAN_SCHEMA_VERSION,
 } from './lib/logic.js';
+import { t } from './lib/i18n.js';
 
 const CONFIG = {
   BATCH_SIZE: 8,
@@ -28,7 +30,16 @@ const CONFIG = {
 
 const UNDO_STACK_KEY = 'scrubUndoStack';
 const UNDO_LIMIT = 10;
-const RECOVERED_FOLDER_TITLE = 'Bookmark Scrub - Recuperados';
+// Earlier versions always created the recovery folder with this Spanish name.
+const LEGACY_RECOVERED_FOLDER_TITLE = 'Bookmark Scrub - Recuperados';
+
+function recoveredFolderTitles() {
+  return [...new Set([t('recoveredFolderTitle'), LEGACY_RECOVERED_FOLDER_TITLE])];
+}
+
+function localizeResult(result) {
+  return { ...result, label: resultLabel(result, t) };
+}
 
 const SCAN_ORIGINS = ['http://*/*', 'https://*/*'];
 const PENDING_SCAN_KEY = 'scrubPendingScanRequest';
@@ -208,12 +219,33 @@ async function checkUrl(url) {
   try {
     parsed = new URL(url);
   } catch {
-    return { url, status: 0, type: 'invalid_url', label: 'URL mal formada', severity: 3, icon: '📛' };
+    return {
+      url,
+      status: 0,
+      type: 'invalid_url',
+      labelKey: 'labelMalformedUrl',
+      labelParams: [],
+      ...localizeResult({ labelKey: 'labelMalformedUrl', labelParams: [] }),
+      severity: 3,
+      icon: '📛',
+    };
   }
 
   // Only http/https protocols are checked.
   if (!['http:', 'https:'].includes(parsed.protocol)) {
-    return { url, status: 0, type: 'skipped', label: `Protocolo ignorado: ${parsed.protocol}`, severity: 0, icon: '⏭️' };
+    const skipped = {
+      labelKey: 'labelSkippedProtocol',
+      labelParams: [parsed.protocol],
+    };
+    return {
+      url,
+      status: 0,
+      type: 'skipped',
+      ...skipped,
+      ...localizeResult(skipped),
+      severity: 0,
+      icon: '⏭️',
+    };
   }
 
   if (!isOnline()) throw new OfflineError();
@@ -235,7 +267,7 @@ async function checkUrl(url) {
 
   // A 2xx HEAD response is enough; no GET confirmation needed.
   if (!headFailed && headStatus >= 200 && headStatus < 300) {
-    const result = classifyStatus(headStatus, headFinalUrl, url);
+    const result = localizeResult(classifyStatus(headStatus, headFinalUrl, url));
     return { url, status: headStatus, ...result };
   }
 
@@ -249,13 +281,13 @@ async function checkUrl(url) {
   } catch (getErr) {
     if (!isOnline()) throw new OfflineError();
     if (!(await hasScanPermission())) throw new PermissionError();
-    return { url, status: 0, ...classifyFetchError(getErr) };
+    return { url, status: 0, ...localizeResult(classifyFetchError(getErr)) };
   }
 
   const status = response.status;
   const finalUrl = response.url || url;
   await cancelResponseBody(response);
-  const result = classifyStatus(status, finalUrl, url);
+  const result = localizeResult(classifyStatus(status, finalUrl, url));
   return { url, status, ...result };
 }
 
@@ -299,7 +331,7 @@ async function deleteBookmarksWithUndoUnlocked({ ids = [], keepIds = [] } = {}) 
   if (isScanRunningOrPaused()) {
     return {
       success: false,
-      error: 'No se puede eliminar mientras hay un escaneo en curso o pausado',
+      error: t('errorDeleteDuringScan'),
     };
   }
   let tree;
@@ -329,7 +361,7 @@ async function deleteBookmarksWithUndoUnlocked({ ids = [], keepIds = [] } = {}) 
     if (bookmark) {
       targets.push(bookmark);
     } else {
-      errors.push({ id, error: 'Marcador no encontrado' });
+      errors.push({ id, error: t('errorBookmarkNotFound') });
     }
   }
 
@@ -364,7 +396,7 @@ async function deleteBookmarksWithUndoUnlocked({ ids = [], keepIds = [] } = {}) 
     // If the snapshot cannot be saved, delete nothing.
     return {
       success: false,
-      error: `No se pudo guardar el respaldo antes de eliminar: ${err.message}`,
+      error: t('errorSnapshotSaveFailed', [err.message]),
     };
   }
 
@@ -427,18 +459,21 @@ function findFolderByTitle(tree, title) {
 }
 
 async function ensureRecoveredFolder(tree) {
-  const existing = findFolderByTitle(tree, RECOVERED_FOLDER_TITLE);
-  if (existing) return existing.id;
+  const titles = recoveredFolderTitles();
+  for (const title of titles) {
+    const existing = findFolderByTitle(tree, title);
+    if (existing) return existing.id;
+  }
 
   const rootChildren = tree[0]?.children || [];
   const parent = rootChildren.find((node) => String(node.id) === '2' && node.children)
     || rootChildren.find((node) => node.children);
   if (!parent) {
-    throw new Error('No se encontró una carpeta raíz para recuperar marcadores');
+    throw new Error(t('errorRecoverRootNotFound'));
   }
   const created = await chrome.bookmarks.create({
     parentId: parent.id,
-    title: RECOVERED_FOLDER_TITLE,
+    title: titles[0],
   });
   return created.id;
 }
@@ -448,7 +483,7 @@ async function undoLastDeletionUnlocked() {
   if (isScanRunningOrPaused()) {
     return {
       success: false,
-      error: 'No se puede deshacer mientras hay un escaneo en curso o pausado',
+      error: t('errorUndoDuringScan'),
     };
   }
   let stack;
@@ -460,7 +495,7 @@ async function undoLastDeletionUnlocked() {
   }
 
   if (stack.length === 0) {
-    return { success: false, error: 'No hay eliminaciones para deshacer' };
+    return { success: false, error: t('errorNoUndo') };
   }
 
   const entry = stack[stack.length - 1];
@@ -607,7 +642,9 @@ async function undoLastDeletionUnlocked() {
   if (restored === 0 && failed > 0) {
     return {
       success: false,
-      error: `No se pudo restaurar ningún marcador (${failed} pendiente${failed !== 1 ? 's' : ''})`,
+      error: failed === 1
+        ? t('errorRestoreNoneOne')
+        : t('errorRestoreNoneOther', [String(failed)]),
       restored,
       failed,
       restoredItems,
@@ -1064,13 +1101,13 @@ function startScan(bookmarkIds) {
   return enqueueOperation(() => withScanControl(async () => {
     await ensureInitialized();
     if (scanRunPromise || scanState.status === 'running' || scanState.status === 'paused') {
-      return { success: false, error: 'Ya hay un escaneo en curso o pausado' };
+      return { success: false, error: t('errorAlreadyScanning') };
     }
     if (!(await hasScanPermission())) {
       return {
         success: false,
         permissionRequired: true,
-        error: 'Se necesita permiso de acceso a los sitios web para escanear',
+        error: t('errorPermissionNeeded'),
       };
     }
 
@@ -1153,7 +1190,7 @@ async function resumeScan() {
   return withScanControl(async () => {
     await ensureInitialized();
     if (scanState.status !== 'paused' && scanState.status !== 'running') {
-      return { success: false, error: 'No hay escaneo para reanudar' };
+      return { success: false, error: t('errorNoScanResume') };
     }
     if (!(await hasScanPermission())) {
       scanState.status = 'paused';
@@ -1392,7 +1429,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           sendResponse({
             success: true,
             html,
-            filename: `bookmark-scrub-backup-${stamp}.html`,
+            filename: `${t('backupFilenamePrefix')}-${stamp}.html`,
           });
         } catch (err) {
           sendResponse({ success: false, error: err.message });

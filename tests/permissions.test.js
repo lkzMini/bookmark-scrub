@@ -45,13 +45,23 @@ test('manifest requests site access only as optional host permissions', async ()
 });
 
 test('both pages explain the permission and offer Allow and scan / Not now', async () => {
+  const en = JSON.parse(await readFile(new URL('../_locales/en/messages.json', import.meta.url), 'utf8'));
+  const es = JSON.parse(await readFile(new URL('../_locales/es/messages.json', import.meta.url), 'utf8'));
+  assert.match(en.permissionText.message, /without cookies/i);
+  assert.match(en.permissionText.message, /any server of ours/i);
+  assert.match(es.permissionText.message, /sin cookies/i);
+  assert.match(es.permissionText.message, /ningún servidor nuestro/i);
+  assert.equal(en.allowAndScan.message, 'Allow and scan');
+  assert.equal(es.allowAndScan.message, 'Permitir y escanear');
+  assert.equal(en.notNow.message, 'Not now');
+  assert.equal(es.notNow.message, 'Ahora no');
+
   for (const file of ['popup.html', 'full.html']) {
     const html = await readFile(new URL(`../${file}`, import.meta.url), 'utf8');
     assert.match(html, /id="permission-panel"/);
-    assert.match(html, /id="btnAllowScan"[^>]*>Permitir y escanear</);
-    assert.match(html, /id="btnPermissionNotNow"[^>]*>Ahora no</);
-    assert.match(html, /sin cookies/i);
-    assert.match(html, /ningún servidor nuestro/i);
+    assert.match(html, /id="btnAllowScan"[^>]*data-i18n="allowAndScan"/);
+    assert.match(html, /id="btnPermissionNotNow"[^>]*data-i18n="notNow"/);
+    assert.match(html, /data-i18n="permissionText"/);
   }
 });
 
@@ -300,8 +310,12 @@ test('duplicates, export and undo keep working without site permission', async (
 test('refusing permission keeps a persistent note explaining how to allow it later', async () => {
   const source = await readFile(new URL('../popup.js', import.meta.url), 'utf8');
   assert.match(source, /function notNowPermission\(\)/);
-  assert.match(source, /PERMISSION_NOTE = '[^']*Escanear todo[^']*chrome:\/\/extensions/);
+  assert.match(source, /dom\.permissionNote\.textContent = t\('permissionNote'\)/);
   assert.match(source, /function showPermissionPanel\(\)/);
   assert.match(source, /requestScan[\s\S]*showPermissionPanel/);
   assert.match(source, /permissionStatus/);
+  const en = JSON.parse(await readFile(new URL('../_locales/en/messages.json', import.meta.url), 'utf8'));
+  const es = JSON.parse(await readFile(new URL('../_locales/es/messages.json', import.meta.url), 'utf8'));
+  assert.match(en.permissionNote.message, /Scan all[^]*chrome:\/\/extensions/);
+  assert.match(es.permissionNote.message, /Escanear todo[^]*chrome:\/\/extensions/);
 });

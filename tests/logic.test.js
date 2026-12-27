@@ -15,9 +15,16 @@ import {
   SCAN_SCHEMA_VERSION,
   buildBookmarkBackupHtml,
   isHttpUrl,
+  resultLabel,
 } from '../lib/logic.js';
+import { createFakeChrome } from './fake-chrome.js';
+
+function useLocale(locale = 'en') {
+  globalThis.chrome = createFakeChrome({ locale });
+}
 
 test('flattenBookmarks returns bookmarks with folder path', () => {
+  useLocale('es');
   const tree = [
     {
       id: '0',
@@ -62,6 +69,7 @@ test('classifyStatus ignores fragment-only differences when detecting redirects'
 });
 
 test('classifyStatus only marks 404/410 as dead and everything else as unverified', () => {
+  useLocale('es');
   assert.equal(classifyStatus(200, 'https://a.test/', 'https://a.test/').type, 'ok');
   assert.equal(classifyStatus(200, 'https://b.test/', 'https://a.test/').type, 'redirected');
   assert.equal(classifyStatus(301, 'https://a.test/', 'https://a.test/').type, 'redirected');
@@ -70,15 +78,16 @@ test('classifyStatus only marks 404/410 as dead and everything else as unverifie
   for (const status of [401, 403, 405, 429, 500, 502, 503]) {
     const result = classifyStatus(status, 'https://a.test/', 'https://a.test/');
     assert.equal(result.type, 'unverified');
-    assert.match(result.label, /^No se pudo comprobar/);
+    assert.match(resultLabel(result), /^No se pudo comprobar/);
     assert.notEqual(result.severity, 3);
   }
 });
 
 test('classifyFetchError never infers DNS, SSL or refused connections', () => {
+  useLocale('es');
   const abort = classifyFetchError({ name: 'AbortError' });
   assert.equal(abort.type, 'unverified');
-  assert.match(abort.label, /^No se pudo comprobar/);
+  assert.match(resultLabel(abort), /^No se pudo comprobar/);
   const invalid = classifyFetchError({ message: 'INVALID_URL' });
   assert.equal(invalid.type, 'invalid_url');
   for (const message of [
@@ -89,8 +98,8 @@ test('classifyFetchError never infers DNS, SSL or refused connections', () => {
   ]) {
     const result = classifyFetchError({ message });
     assert.equal(result.type, 'unverified');
-    assert.match(result.label, /^No se pudo comprobar/);
-    assert.doesNotMatch(result.label, /DNS|SSL|rechazada|resuelve/i);
+    assert.match(resultLabel(result), /^No se pudo comprobar/);
+    assert.doesNotMatch(resultLabel(result), /DNS|SSL|rechazada|resuelve/i);
   }
 });
 
@@ -120,6 +129,7 @@ test('findDuplicates groups exact and possible duplicates', () => {
 });
 
 test('findDuplicates marks scheme, www and trailing slash variants as possible', () => {
+  useLocale('es');
   const variants = [
     { id: '1', title: 'A', url: 'https://example.com/page' },
     { id: '2', title: 'B', url: 'http://example.com/page/' },
@@ -128,7 +138,8 @@ test('findDuplicates marks scheme, www and trailing slash variants as possible',
   const groups = findDuplicates(variants);
   assert.equal(groups.length, 1);
   assert.equal(groups[0].kind, 'possible');
-  assert.equal(groups[0].label, 'Posible duplicado');
+  assert.equal(groups[0].labelKey, 'duplicatePossible');
+  assert.equal(resultLabel(groups[0]), 'Posible duplicado');
 });
 
 test('two URLs differing only by fragment are not duplicates', () => {
@@ -162,6 +173,7 @@ test('isHttpUrl only allows http and https', () => {
 });
 
 test('formatUndoResult reports total failure, partial restore and success', () => {
+  useLocale('es');
   const totalFailure = formatUndoResult({
     success: false,
     error: 'No se pudo restaurar ningún marcador (2 pendientes)',
@@ -173,8 +185,8 @@ test('formatUndoResult reports total failure, partial restore and success', () =
 
   const partial = formatUndoResult({ success: true, restored: 1, failed: 1, partial: true });
   assert.equal(partial.type, 'error');
-  assert.match(partial.message, /Se restauraron 1/);
-  assert.match(partial.message, /1 no se pudieron restaurar/);
+  assert.match(partial.message, /Se restauró 1/);
+  assert.match(partial.message, /1 no se pudo restaurar/);
 
   const success = formatUndoResult({ success: true, restored: 2, failed: 0 });
   assert.equal(success.type, 'success');
@@ -182,6 +194,7 @@ test('formatUndoResult reports total failure, partial restore and success', () =
 });
 
 test('formatDeleteResult reports how many were kept and why', () => {
+  useLocale('es');
   const success = formatDeleteResult({ success: true, deleted: 2, deletedIds: ['1', '2'] });
   assert.equal(success.type, 'success');
   assert.match(success.message, /2 marcadores eliminados/);
@@ -200,8 +213,8 @@ test('formatDeleteResult reports how many were kept and why', () => {
   assert.match(partial.message, /1 marcador eliminado/);
   assert.match(partial.message, /Se conservaron 3/);
   assert.match(partial.message, /1 por protección de duplicados/);
-  assert.match(partial.message, /1 marcados para conservar/);
-  assert.match(partial.message, /1 no se pudieron eliminar/);
+  assert.match(partial.message, /1 marcado para conservar/);
+  assert.match(partial.message, /1 no se pudo eliminar/);
 
   const none = formatDeleteResult({
     success: true,
@@ -211,7 +224,7 @@ test('formatDeleteResult reports how many were kept and why', () => {
     errors: [],
   });
   assert.equal(none.type, 'error');
-  assert.match(none.message, /Se conservaron 1/);
+  assert.match(none.message, /Se conservó 1/);
 });
 
 test('allBookmarksConfirmedDead requires stored dead results for every copy', () => {
@@ -258,6 +271,7 @@ test('getDuplicateSelectionWarnings distinguishes all-dead from protected groups
 });
 
 test('buildBookmarkBackupHtml produces importable HTML with escaped titles and URLs', () => {
+  useLocale('en');
   const html = buildBookmarkBackupHtml([
     {
       id: '0',

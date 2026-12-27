@@ -1,0 +1,595 @@
+{
+  "appName": {
+    "message": "Bookmark Scrub"
+  },
+  "appTitleFull": {
+    "message": "Bookmark Scrub — Vista completa"
+  },
+  "extensionDescription": {
+    "message": "Analiza, revisa y limpia tus marcadores. Detecta enlaces caídos, redirecciones, errores del servidor y duplicados."
+  },
+  "openFullPage": {
+    "message": "Vista completa"
+  },
+  "openFullPageTitle": {
+    "message": "Abrir en pestaña completa"
+  },
+  "exportBackup": {
+    "message": "Exportar respaldo"
+  },
+  "exportBackupTitle": {
+    "message": "Descargar todos los marcadores y carpetas"
+  },
+  "undo": {
+    "message": "Deshacer"
+  },
+  "undoTitle": {
+    "message": "Restaurar la última eliminación"
+  },
+  "scanAll": {
+    "message": "Escanear todo"
+  },
+  "scanAgain": {
+    "message": "Volver a escanear"
+  },
+  "cancel": {
+    "message": "Cancelar"
+  },
+  "statTotal": {
+    "message": "Total"
+  },
+  "statChecked": {
+    "message": "Verificados"
+  },
+  "statDead": {
+    "message": "Caídos"
+  },
+  "statErrors": {
+    "message": "Sin verificar"
+  },
+  "statRedirects": {
+    "message": "Redirecciones"
+  },
+  "statDupes": {
+    "message": "Duplicados"
+  },
+  "starting": {
+    "message": "Iniciando..."
+  },
+  "startingScan": {
+    "message": "Iniciando escaneo..."
+  },
+  "tabProblems": {
+    "message": "Problemas"
+  },
+  "tabDuplicates": {
+    "message": "Duplicados"
+  },
+  "tabAll": {
+    "message": "Todos"
+  },
+  "emptyTitle": {
+    "message": "Analicemos tus marcadores"
+  },
+  "emptyText": {
+    "message": "Escanea cada enlace para saber cuáles siguen funcionando, cuáles están caídos, redirigen o tienen errores."
+  },
+  "emptyHint": {
+    "message": "Con ~1700 marcadores puede tomar unos minutos. Paciencia 🙌"
+  },
+  "startScan": {
+    "message": "Comenzar escaneo"
+  },
+  "loadingBookmarks": {
+    "message": "Cargando marcadores..."
+  },
+  "sectionDead": {
+    "message": "Caídos"
+  },
+  "sectionErrors": {
+    "message": "No se pudo comprobar"
+  },
+  "sectionRedirects": {
+    "message": "Redirecciones"
+  },
+  "sectionAuth": {
+    "message": "Acceso restringido"
+  },
+  "sectionOk": {
+    "message": "Funcionan"
+  },
+  "selectAll": {
+    "message": "Seleccionar todos"
+  },
+  "selectAllFeminine": {
+    "message": "Seleccionar todas"
+  },
+  "selectAllExactDuplicates": {
+    "message": "Seleccionar duplicados exactos"
+  },
+  "cleanSelected": {
+    "message": "🗑 Limpiar seleccionados"
+  },
+  "duplicatesEmpty": {
+    "message": "Aún no se detectaron duplicados. Escanea primero."
+  },
+  "allEmpty": {
+    "message": "Escanea primero para ver todos los marcadores."
+  },
+  "selectDead": {
+    "message": "Seleccionar caídos"
+  },
+  "selectDupes": {
+    "message": "Seleccionar duplicados"
+  },
+  "deselectAll": {
+    "message": "Deseleccionar todo"
+  },
+  "selectedZero": {
+    "message": "0 seleccionados"
+  },
+  "selectedOne": {
+    "message": "1 seleccionado"
+  },
+  "selectedOther": {
+    "message": "$COUNT$ seleccionados",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "confirmTitle": {
+    "message": "🗑 ¿Eliminar marcadores?"
+  },
+  "confirmDefaultText": {
+    "message": "Se eliminarán permanentemente."
+  },
+  "delete": {
+    "message": "Eliminar"
+  },
+  "permissionTitle": {
+    "message": "Permiso para comprobar tus enlaces"
+  },
+  "permissionText": {
+    "message": "Bookmark Scrub necesita acceso a los sitios web para comprobar si cada enlace guardado sigue funcionando. Las solicitudes se envían sin cookies y nada se envía a ningún servidor nuestro."
+  },
+  "allowAndScan": {
+    "message": "Permitir y escanear"
+  },
+  "notNow": {
+    "message": "Ahora no"
+  },
+  "permissionNote": {
+    "message": "Sin acceso a los sitios web. Puedes permitirlo más tarde volviendo a pulsar «Escanear todo» y eligiendo «Permitir y escanear», o en chrome://extensions → Bookmark Scrub → Detalles → Acceso a sitios."
+  },
+  "scanCompletedLabel": {
+    "message": "Completado: $COUNT$ verificados",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "scanProgressLabel": {
+    "message": "$CHECKED$ / $TOTAL$ ($PERCENT$%)",
+    "placeholders": {
+      "checked": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      },
+      "percent": {
+        "content": "$3"
+      }
+    }
+  },
+  "scanCanceled": {
+    "message": "Escaneo cancelado"
+  },
+  "scanCompleteProblemsOne": {
+    "message": "✨ Escaneo completo. 1 marcador con problemas encontrado."
+  },
+  "scanCompleteProblemsOther": {
+    "message": "✨ Escaneo completo. $COUNT$ marcadores con problemas encontrados.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "scanCompleteOk": {
+    "message": "✅ Escaneo completo. Sin problemas graves."
+  },
+  "pausedOffline": {
+    "message": "Escaneo pausado (sin conexión). Se reanudará automáticamente."
+  },
+  "pausedPermission": {
+    "message": "Escaneo pausado: se retiró el permiso de acceso a los sitios web. Los resultados se conservaron."
+  },
+  "pausedError": {
+    "message": "Escaneo pausado por un error inesperado. Se reanudará automáticamente."
+  },
+  "none": {
+    "message": "Ninguno"
+  },
+  "untitled": {
+    "message": "(sin título)"
+  },
+  "duplicateExact": {
+    "message": "Duplicado exacto"
+  },
+  "duplicatePossible": {
+    "message": "Posible duplicado"
+  },
+  "duplicateCopies": {
+    "message": "$COUNT$ copias",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "duplicateAllDeadSuffix": {
+    "message": " · todos caídos"
+  },
+  "duplicateKeepBadge": {
+    "message": "✓ Conservar"
+  },
+  "folderRoot": {
+    "message": "raíz"
+  },
+  "selectBookmarkAria": {
+    "message": "Seleccionar $TITLE$",
+    "placeholders": {
+      "title": {
+        "content": "$1"
+      }
+    }
+  },
+  "selectDuplicateAria": {
+    "message": "Seleccionar duplicado $TITLE$",
+    "placeholders": {
+      "title": {
+        "content": "$1"
+      }
+    }
+  },
+  "confirmDeleteOne": {
+    "message": "Se eliminará 1 marcador.$EXTRA$ Podrás deshacerlo con «Deshacer». ¿Estás seguro?",
+    "placeholders": {
+      "extra": {
+        "content": "$1"
+      }
+    }
+  },
+  "confirmDeleteOther": {
+    "message": "Se eliminarán $COUNT$ marcadores.$EXTRA$ Podrás deshacerlo con «Deshacer». ¿Estás seguro?",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "extra": {
+        "content": "$2"
+      }
+    }
+  },
+  "confirmProtectedOne": {
+    "message": " Se conservará una copia en 1 grupo de duplicados."
+  },
+  "confirmProtectedOther": {
+    "message": " Se conservará una copia en $COUNT$ grupos de duplicados.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "confirmAllDeadOne": {
+    "message": " Todos los marcadores de 1 grupo de duplicados están confirmados como caídos: se eliminarán todas las copias, sin conservar ninguna."
+  },
+  "confirmAllDeadOther": {
+    "message": " Todos los marcadores de $COUNT$ grupos de duplicados están confirmados como caídos: se eliminarán todas las copias, sin conservar ninguna.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "deleting": {
+    "message": "Eliminando..."
+  },
+  "errorDeleting": {
+    "message": "Error al eliminar: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "errorExporting": {
+    "message": "Error al exportar: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "invalidResponse": {
+    "message": "respuesta inválida"
+  },
+  "exportSuccess": {
+    "message": "💾 Respaldo exportado."
+  },
+  "errorUndoing": {
+    "message": "Error al deshacer: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "errorStartingScan": {
+    "message": "Error al iniciar el escaneo"
+  },
+  "errorDeleteDuringScan": {
+    "message": "No se puede eliminar mientras hay un escaneo en curso o pausado"
+  },
+  "errorUndoDuringScan": {
+    "message": "No se puede deshacer mientras hay un escaneo en curso o pausado"
+  },
+  "errorBookmarkNotFound": {
+    "message": "Marcador no encontrado"
+  },
+  "errorSnapshotSaveFailed": {
+    "message": "No se pudo guardar el respaldo antes de eliminar: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "errorRecoverRootNotFound": {
+    "message": "No se encontró una carpeta raíz para recuperar marcadores"
+  },
+  "errorNoUndo": {
+    "message": "No hay eliminaciones para deshacer"
+  },
+  "errorRestoreNoneOne": {
+    "message": "No se pudo restaurar ningún marcador (1 pendiente)"
+  },
+  "errorRestoreNoneOther": {
+    "message": "No se pudo restaurar ningún marcador ($COUNT$ pendientes)",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "errorAlreadyScanning": {
+    "message": "Ya hay un escaneo en curso o pausado"
+  },
+  "errorPermissionNeeded": {
+    "message": "Se necesita permiso de acceso a los sitios web para escanear"
+  },
+  "errorNoScanResume": {
+    "message": "No hay escaneo para reanudar"
+  },
+  "recoveredFolderTitle": {
+    "message": "Bookmark Scrub - Recuperados"
+  },
+  "labelOk": {
+    "message": "OK"
+  },
+  "labelRedirectOk": {
+    "message": "Redirige (→ 200)"
+  },
+  "labelRedirectStatus": {
+    "message": "Redirige ($STATUS$)",
+    "placeholders": {
+      "status": {
+        "content": "$1"
+      }
+    }
+  },
+  "labelNotFound": {
+    "message": "No existe (404)"
+  },
+  "labelGone": {
+    "message": "Eliminado (410)"
+  },
+  "labelUnverifiedStatus": {
+    "message": "No se pudo comprobar ($STATUS$)",
+    "placeholders": {
+      "status": {
+        "content": "$1"
+      }
+    }
+  },
+  "labelMalformedUrl": {
+    "message": "URL mal formada"
+  },
+  "labelInvalidUrl": {
+    "message": "URL inválida"
+  },
+  "labelSkippedProtocol": {
+    "message": "Protocolo ignorado: $PROTOCOL$",
+    "placeholders": {
+      "protocol": {
+        "content": "$1"
+      }
+    }
+  },
+  "labelTimeout": {
+    "message": "No se pudo comprobar (timeout)"
+  },
+  "labelNetworkError": {
+    "message": "No se pudo comprobar (error de red)"
+  },
+  "deleteErrorPrefix": {
+    "message": "Error: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "deleteErrorFallback": {
+    "message": "no se pudo eliminar"
+  },
+  "deleteResultOne": {
+    "message": "🧹 1 marcador eliminado."
+  },
+  "deleteResultOther": {
+    "message": "🧹 $COUNT$ marcadores eliminados.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "deleteResultKeptSuffixOne": {
+    "message": " Se conservó 1 marcador: $PARTS$.",
+    "placeholders": {
+      "parts": {
+        "content": "$1"
+      }
+    }
+  },
+  "deleteResultKeptSuffixOther": {
+    "message": " Se conservaron $COUNT$ marcadores: $PARTS$.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "parts": {
+        "content": "$2"
+      }
+    }
+  },
+  "deletePartDuplicateOne": {
+    "message": "1 por protección de duplicados"
+  },
+  "deletePartDuplicateOther": {
+    "message": "$COUNT$ por protección de duplicados",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "deletePartKeepOne": {
+    "message": "1 marcado para conservar"
+  },
+  "deletePartKeepOther": {
+    "message": "$COUNT$ marcados para conservar",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "deletePartFailedOne": {
+    "message": "1 no se pudo eliminar"
+  },
+  "deletePartFailedOther": {
+    "message": "$COUNT$ no se pudieron eliminar",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "undoErrorPrefix": {
+    "message": "Error al deshacer: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "undoErrorFallback": {
+    "message": "no se pudo deshacer"
+  },
+  "undoPartialOneOne": {
+    "message": "Se restauró 1 marcador, pero 1 no se pudo restaurar y queda pendiente."
+  },
+  "undoPartialOneOther": {
+    "message": "Se restauró 1 marcador, pero $FAILED$ no se pudieron restaurar y quedan pendientes.",
+    "placeholders": {
+      "failed": {
+        "content": "$1"
+      }
+    }
+  },
+  "undoPartialOtherOne": {
+    "message": "Se restauraron $RESTORED$ marcadores, pero 1 no se pudo restaurar y queda pendiente.",
+    "placeholders": {
+      "restored": {
+        "content": "$1"
+      }
+    }
+  },
+  "undoPartialOtherOther": {
+    "message": "Se restauraron $RESTORED$ marcadores, pero $FAILED$ no se pudieron restaurar y quedan pendientes.",
+    "placeholders": {
+      "restored": {
+        "content": "$1"
+      },
+      "failed": {
+        "content": "$2"
+      }
+    }
+  },
+  "undoSuccessOne": {
+    "message": "↩️ 1 marcador restaurado."
+  },
+  "undoSuccessOther": {
+    "message": "↩️ $COUNT$ marcadores restaurados.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "backupFileTitle": {
+    "message": "Marcadores"
+  },
+  "backupFileComment": {
+    "message": "Este archivo se generó automáticamente. Se leerá y sobrescribirá. NO LO EDITES."
+  },
+  "backupGeneratedOn": {
+    "message": "Generado: $DATE$",
+    "placeholders": {
+      "date": {
+        "content": "$1"
+      }
+    }
+  },
+  "backupFilenamePrefix": {
+    "message": "bookmark-scrub-respaldo"
+  },
+  "errorLoadingData": {
+    "message": "No se pudieron cargar los datos: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "errorUpdatingData": {
+    "message": "No se pudieron actualizar los datos: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "warnDeleteErrors": {
+    "message": "Algunos marcadores no se pudieron eliminar"
+  },
+  "warnUndoErrors": {
+    "message": "Algunos marcadores no se pudieron restaurar"
+  }
+}

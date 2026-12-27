@@ -1,4 +1,10 @@
 // Small in-memory fake of the chrome extension APIs used by background.js.
+import { readFileSync } from 'node:fs';
+
+const LOCALIZED_MESSAGES = {
+  en: JSON.parse(readFileSync(new URL('../_locales/en/messages.json', import.meta.url), 'utf8')),
+  es: JSON.parse(readFileSync(new URL('../_locales/es/messages.json', import.meta.url), 'utf8')),
+};
 
 function clone(value) {
   return value === undefined ? undefined : JSON.parse(JSON.stringify(value));
@@ -6,6 +12,7 @@ function clone(value) {
 
 export function createFakeChrome(options = {}) {
   let nextId = options.nextId || 100;
+  let uiLocale = options.locale || 'en';
   let storage = new Map(Object.entries(options.storage || {}));
   const nodes = new Map();
   const roots = [];
@@ -241,6 +248,29 @@ export function createFakeChrome(options = {}) {
       },
     },
 
+    i18n: {
+      getUILanguage() {
+        return uiLocale === 'es' ? 'es-ES' : 'en-US';
+      },
+      getMessage(key, substitutions) {
+        const entry = LOCALIZED_MESSAGES[uiLocale]?.[key];
+        if (!entry) return '';
+        let message = entry.message;
+        const values = substitutions === undefined
+          ? []
+          : (Array.isArray(substitutions) ? substitutions : [substitutions]).map(String);
+        if (entry.placeholders) {
+          for (const [name, definition] of Object.entries(entry.placeholders)) {
+            const match = String(definition.content || '').match(/^\$(\d+)$/);
+            const replacement = match ? (values[Number(match[1]) - 1] ?? '') : String(definition.content || '');
+            const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            message = message.replace(new RegExp(`\\$${escaped}\\$`, 'gi'), replacement);
+          }
+        }
+        return message;
+      },
+    },
+
     permissions: {
       async contains(permissions) {
         const origins = permissions?.origins || [];
@@ -329,6 +359,10 @@ export function createFakeChrome(options = {}) {
 
     __revokePermissions(origins = ['http://*/*', 'https://*/*']) {
       for (const origin of origins) grantedOrigins.delete(origin);
+    },
+
+    __setLocale(locale) {
+      uiLocale = locale === 'es' ? 'es' : 'en';
     },
 
     async __dispatchMessage(message) {

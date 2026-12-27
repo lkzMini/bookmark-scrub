@@ -211,7 +211,7 @@ test('undo restores into recovered folder when the original folder is gone', asy
   assert.equal(undo.success, true);
   assert.equal(undo.restored, 1);
 
-  const recovered = fake.__findFolderByTitle('Bookmark Scrub - Recuperados');
+  const recovered = fake.__findFolderByTitle('Bookmark Scrub - Recovered');
   assert.ok(recovered);
   const bookmarks = fake.__bookmarks();
   assert.equal(bookmarks.length, 1);
@@ -239,7 +239,7 @@ test('undo keeps pending items when restoring fails and reports failure', async 
   assert.equal(failed.success, false);
   assert.equal(failed.restored, 0);
   assert.equal(failed.failed, 1);
-  assert.match(failed.error, /restaurar/i);
+  assert.match(failed.error, /restore/i);
   assert.equal(fake.__bookmarks().length, 1);
   const stack = fake.__storageObject().scrubUndoStack;
   assert.equal(stack.length, 1);
@@ -358,7 +358,7 @@ test('undo restores at the end of an existing folder when saved index is out of 
   assert.equal(bookmarks[0].url, 'https://b.test/');
   assert.equal(bookmarks[0].parentId, '20');
   assert.equal(bookmarks[0].index, 0);
-  assert.equal(fake.__findFolderByTitle('Bookmark Scrub - Recuperados'), null);
+  assert.equal(fake.__findFolderByTitle('Bookmark Scrub - Recovered'), null);
 });
 
 test('undo restores at the end when folder has fewer items than saved index', async () => {
@@ -389,7 +389,7 @@ test('undo restores at the end when folder has fewer items than saved index', as
   assert.deepEqual(bookmarks.map((b) => b.url), ['https://d.test/', 'https://c.test/']);
   assert.equal(bookmarks[1].parentId, '20');
   assert.equal(bookmarks[1].index, 1);
-  assert.equal(fake.__findFolderByTitle('Bookmark Scrub - Recuperados'), null);
+  assert.equal(fake.__findFolderByTitle('Bookmark Scrub - Recovered'), null);
 });
 
 test('undo does not use the recovered folder when the original folder still exists', async () => {
@@ -417,7 +417,7 @@ test('undo does not use the recovered folder when the original folder still exis
   const undo = await fake.__dispatchMessage({ action: 'undoLastDeletion' });
   assert.equal(undo.success, false);
   assert.equal(undo.restored, 0);
-  assert.equal(fake.__findFolderByTitle('Bookmark Scrub - Recuperados'), null);
+  assert.equal(fake.__findFolderByTitle('Bookmark Scrub - Recovered'), null);
   assert.equal(fake.__bookmarks().some((b) => b.url === 'https://b.test/'), false);
   const stack = fake.__storageObject().scrubUndoStack;
   assert.equal(stack.length, 1);
@@ -898,7 +898,7 @@ test('404/410 confirmed by GET are dead; 401/403/405/429/5xx are unverified', as
     if (testCase.dead) {
       assert.equal(result.severity, 3);
     } else {
-      assert.match(result.label, /^No se pudo comprobar/);
+      assert.match(result.label, /^Could not check/);
       assert.notEqual(result.severity, 3);
     }
   }
@@ -920,8 +920,8 @@ test('generic network error after HEAD is unverified and never mentions DNS/SSL/
   });
   const result = progress.results[0];
   assert.equal(result.type, 'unverified');
-  assert.equal(result.label, 'No se pudo comprobar (error de red)');
-  assert.doesNotMatch(result.label, /DNS|SSL|rechazada|resuelve/i);
+  assert.equal(result.label, 'Could not check (network error)');
+  assert.doesNotMatch(result.label, /DNS|SSL|refused|resolve/i);
 });
 
 test('invalid URL is classified as dead', async () => {
@@ -1230,11 +1230,11 @@ test('exact reproduction: undo and delete during a new scan are rejected and res
 
   const undo = await fake.__dispatchMessage({ action: 'undoLastDeletion' });
   assert.equal(undo.success, false);
-  assert.match(undo.error, /No se puede deshacer.*escaneo/i);
+  assert.match(undo.error, /Cannot undo.*scan/i);
 
   const deleteDuringScan = await fake.__dispatchMessage({ action: 'deleteBookmarks', ids: ['11'] });
   assert.equal(deleteDuringScan.success, false);
-  assert.match(deleteDuringScan.error, /No se puede eliminar.*escaneo/i);
+  assert.match(deleteDuringScan.error, /Cannot delete.*scan/i);
 
   assert.equal(fake.__bookmarks().some((b) => b.id === '10'), false);
   assert.equal(fake.__bookmarks().some((b) => b.id === '11'), true);
@@ -1273,10 +1273,10 @@ test('undo is rejected while a paused scan exists', async () => {
 
   const undo = await fake.__dispatchMessage({ action: 'undoLastDeletion' });
   assert.equal(undo.success, false);
-  assert.match(undo.error, /No se puede deshacer.*escaneo/i);
+  assert.match(undo.error, /Cannot undo.*scan/i);
   const del = await fake.__dispatchMessage({ action: 'deleteBookmarks', ids: ['10'] });
   assert.equal(del.success, false);
-  assert.match(del.error, /No se puede eliminar.*escaneo/i);
+  assert.match(del.error, /Cannot delete.*scan/i);
   assert.equal(fake.__storageObject().scrubUndoStack.length, 1);
 });
 

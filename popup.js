@@ -11,7 +11,11 @@ import {
   formatDeleteResult,
   allBookmarksConfirmedDead,
   getDuplicateSelectionWarnings,
+  resultLabel,
 } from './lib/logic.js';
+import { t, formatNumber, applyI18n } from './lib/i18n.js';
+
+applyI18n();
 
 // ---- Local state ----
 const state = {
@@ -27,7 +31,6 @@ const state = {
 };
 
 const SCAN_ORIGINS = ['http://*/*', 'https://*/*'];
-const PERMISSION_NOTE = 'Sin acceso a los sitios web no se puede escanear. Puedes permitirlo más tarde volviendo a pulsar «Escanear todo» y eligiendo «Permitir y escanear», o en chrome://extensions → Bookmark Scrub → Detalles → Acceso a sitios.';
 
 // ---- Type to section mapping ----
 const TYPE_SECTIONS = {
@@ -54,20 +57,6 @@ const TYPE_SECTIONS = {
 };
 
 const TYPE_ORDER = ['dead', 'errors', 'redirects', 'auth', 'ok'];
-const TYPE_LABELS = {
-  dead: 'Caídos',
-  errors: 'Errores de servidor',
-  redirects: 'Redirecciones',
-  auth: 'Acceso restringido',
-  ok: 'Funcionan',
-};
-const TYPE_ICONS = {
-  dead: '💀',
-  errors: '⚠️',
-  redirects: '🔀',
-  auth: '🔒',
-  ok: '✅',
-};
 
 // ---- DOM refs ----
 const $ = (s) => document.querySelector(s);
@@ -91,7 +80,7 @@ const dom = {
   emptyState: $('#empty-state'),
   loadingState: $('#loading-state'),
   actionBar: $('#action-bar'),
-  selectedCount: $('#selectedCount'),
+  selectedInfo: $('#selectedInfo'),
   btnClean: $('#btnClean'),
   confirmOverlay: $('#confirmOverlay'),
   confirmText: $('#confirmText'),
@@ -204,8 +193,8 @@ async function syncWithBackground() {
 
     state.scanPausedReason = null;
     dom.progressFill.style.width = '100%';
-    dom.progressLabel.textContent = `Completado: ${progress.checked.toLocaleString()} verificados`;
-    dom.btnScan.textContent = 'Volver a escanear';
+    dom.progressLabel.textContent = t('scanCompletedLabel', [formatNumber(progress.checked)]);
+    dom.btnScan.textContent = t('scanAgain');
     dom.btnScan.style.display = 'inline-flex';
     dom.btnCancel.style.display = 'none';
     stopPollTimer();
@@ -237,8 +226,12 @@ async function syncWithBackground() {
     state.scanPausedReason = null;
     const pct = progress.total > 0 ? Math.round((progress.checked / progress.total) * 100) : 0;
     dom.progressFill.style.width = `${pct}%`;
-    dom.progressLabel.textContent = `${progress.checked.toLocaleString()} / ${progress.total.toLocaleString()} (${pct}%)`;
-    dom.statChecked.textContent = progress.checked.toLocaleString();
+    dom.progressLabel.textContent = t('scanProgressLabel', [
+      formatNumber(progress.checked),
+      formatNumber(progress.total),
+      formatNumber(pct),
+    ]);
+    dom.statChecked.textContent = formatNumber(progress.checked);
     if (progress.results && progress.results.length > state.results.length) {
       state.results = progress.results;
       renderStats();
@@ -344,7 +337,7 @@ async function loadCachedResults() {
     const resp = await chrome.runtime.sendMessage({ action: 'getStats' });
     if (resp.success) {
       state.totalBookmarks = resp.total;
-      dom.statTotal.textContent = resp.total.toLocaleString();
+      dom.statTotal.textContent = formatNumber(resp.total);
     }
 
     const progress = await chrome.runtime.sendMessage({ action: 'getScanProgress' });
@@ -363,7 +356,7 @@ async function loadCachedResults() {
       renderDuplicates();
       renderAllBookmarks();
 
-      dom.btnScan.textContent = 'Volver a escanear';
+      dom.btnScan.textContent = t('scanAgain');
       dom.loadingState.style.display = 'none';
       dom.emptyState.style.display = 'none';
       dom.actionBar.style.display = 'flex';
@@ -394,10 +387,13 @@ async function loadCachedResults() {
           ? Math.round((progress.checked / progress.total) * 100) : 0;
         dom.progressFill.style.width = `${pct}%`;
         if (!progress.paused) {
-          dom.progressLabel.textContent =
-            `${progress.checked.toLocaleString()} / ${progress.total.toLocaleString()} (${pct}%)`;
+          dom.progressLabel.textContent = t('scanProgressLabel', [
+            formatNumber(progress.checked),
+            formatNumber(progress.total),
+            formatNumber(pct),
+          ]);
         }
-        dom.statChecked.textContent = progress.checked.toLocaleString();
+        dom.statChecked.textContent = formatNumber(progress.checked);
         renderStats();
         renderResults();
         renderAllBookmarks();
@@ -415,22 +411,19 @@ async function loadCachedResults() {
     updateScanActionLock();
 
   } catch (err) {
-    console.error('Error al cargar datos:', err);
+    console.error(t('errorLoadingData', [err?.message || String(err)]), err);
     dom.loadingState.style.display = 'none';
     dom.emptyState.style.display = 'flex';
     dom.actionBar.style.display = 'none';
   }
 }
 
-// ---- Scanning and site permission ----
+// ---- Scanning ----
+// Site permission helpers live here too.
 function getPausedLabel(reason) {
-  if (reason === 'permission') {
-    return 'Escaneo pausado: se retiró el permiso de acceso a los sitios web. Los resultados se conservaron.';
-  }
-  if (reason === 'error') {
-    return 'Escaneo pausado por un error inesperado. Se reanudará automáticamente.';
-  }
-  return 'Escaneo pausado (sin conexión). Se reanudará automáticamente.';
+  if (reason === 'permission') return t('pausedPermission');
+  if (reason === 'error') return t('pausedError');
+  return t('pausedOffline');
 }
 
 async function hasScanPermission() {
@@ -446,7 +439,7 @@ function showPermissionPanel() {
   dom.loadingState.style.display = 'none';
   dom.permissionNote.style.display = 'none';
   dom.permissionStatus.style.display = 'none';
-  dom.permissionStatus.textContent = '';
+  dom.permissionStatus.replaceChildren();
   dom.permissionPanel.style.display = 'flex';
 }
 
@@ -461,7 +454,7 @@ function restoreEmptyStateIfNeeded() {
 }
 
 function showPermissionNote() {
-  dom.permissionNote.textContent = PERMISSION_NOTE;
+  dom.permissionNote.textContent = t('permissionNote');
   dom.permissionNote.style.display = 'block';
   restoreEmptyStateIfNeeded();
 }
@@ -535,7 +528,7 @@ function prepareScanUI() {
   state.scanCompleted = false;
 
   dom.progressFill.style.width = '0%';
-  dom.progressLabel.textContent = 'Iniciando escaneo...';
+  dom.progressLabel.textContent = t('startingScan');
   updateScanActionLock();
 
   // Clear lists
@@ -556,11 +549,11 @@ async function startScan() {
       showPermissionPanel();
       return;
     }
-    showToast(resp.error || 'Error al iniciar el escaneo', 'error');
+    showToast(resp.error || t('errorStartingScan'), 'error');
     return;
   }
 
-  dom.statTotal.textContent = resp.total.toLocaleString();
+  dom.statTotal.textContent = formatNumber(resp.total);
   state.totalBookmarks = resp.total;
 
   startPollTimer();
@@ -572,7 +565,7 @@ async function cancelScan() {
   state.scanPaused = false;
   state.scanPausedReason = null;
   stopPollTimer();
-  showToast('Escaneo cancelado', '');
+  showToast(t('scanCanceled'), '');
   resetUI();
   updateScanActionLock();
 }
@@ -602,7 +595,7 @@ async function refreshFromBackground() {
     ]);
     if (stats && stats.success) {
       state.totalBookmarks = stats.total;
-      dom.statTotal.textContent = stats.total.toLocaleString();
+      dom.statTotal.textContent = formatNumber(stats.total);
     }
     if (progress && Array.isArray(progress.results)) {
       state.results = progress.results;
@@ -615,7 +608,7 @@ async function refreshFromBackground() {
       state.duplicates = dupeResp.duplicates || [];
     }
   } catch (err) {
-    console.error('Error al actualizar datos:', err);
+    console.error(t('errorUpdatingData', [err?.message || String(err)]), err);
   }
 
   state.selectedIds = new Set();
@@ -648,10 +641,14 @@ function handleProgress(msg) {
   } else {
     state.scanPaused = false;
     state.scanPausedReason = null;
-    dom.progressLabel.textContent = `${msg.checked.toLocaleString()} / ${msg.total.toLocaleString()} (${pct}%)`;
+    dom.progressLabel.textContent = t('scanProgressLabel', [
+      formatNumber(msg.checked),
+      formatNumber(msg.total),
+      formatNumber(pct),
+    ]);
   }
 
-  dom.statChecked.textContent = msg.checked.toLocaleString();
+  dom.statChecked.textContent = formatNumber(msg.checked);
 
   if (msg.results && msg.results.length > 0) {
     state.results = msg.results;
@@ -667,9 +664,9 @@ async function handleComplete(msg) {
   state.results = msg.results || [];
 
   dom.progressFill.style.width = '100%';
-  dom.progressLabel.textContent = `Completado: ${msg.checked.toLocaleString()} verificados`;
+  dom.progressLabel.textContent = t('scanCompletedLabel', [formatNumber(msg.checked)]);
 
-  dom.btnScan.textContent = 'Volver a escanear';
+  dom.btnScan.textContent = t('scanAgain');
   dom.btnScan.style.display = 'inline-flex';
   dom.btnCancel.style.display = 'none';
   updateScanActionLock();
@@ -693,25 +690,27 @@ async function handleComplete(msg) {
 
   if (problemCount > 0) {
     showToast(
-      `✨ Escaneo completo. ${problemCount} marcadores con problemas encontrados.`,
+      problemCount === 1
+        ? t('scanCompleteProblemsOne')
+        : t('scanCompleteProblemsOther', [formatNumber(problemCount)]),
       'success'
     );
   } else {
-    showToast('✅ Escaneo completo. Sin problemas graves.', 'success');
+    showToast(t('scanCompleteOk'), 'success');
   }
 }
 
 // ---- Render: Stats ----
 function renderStats() {
   const byType = groupByType(state.results);
-  dom.statChecked.textContent = state.results.length.toLocaleString();
-  dom.statDead.textContent = (byType.dead || []).length.toLocaleString();
-  dom.statErrors.textContent = (byType.errors || []).length.toLocaleString();
-  dom.statRedirects.textContent = (byType.redirects || []).length.toLocaleString();
-  dom.statDupes.textContent = state.duplicates.length.toLocaleString();
+  dom.statChecked.textContent = formatNumber(state.results.length);
+  dom.statDead.textContent = formatNumber((byType.dead || []).length);
+  dom.statErrors.textContent = formatNumber((byType.errors || []).length);
+  dom.statRedirects.textContent = formatNumber((byType.redirects || []).length);
+  dom.statDupes.textContent = formatNumber(state.duplicates.length);
 
-  dom.badgeProblems.textContent = state.results.filter(r => r.severity >= 1).length;
-  dom.badgeDuplicates.textContent = state.duplicates.length;
+  dom.badgeProblems.textContent = formatNumber(state.results.filter(r => r.severity >= 1).length);
+  dom.badgeDuplicates.textContent = formatNumber(state.duplicates.length);
 }
 
 // ---- Render: Results by category ----
@@ -721,7 +720,7 @@ function renderResults() {
   for (const type of TYPE_ORDER) {
     const items = byType[type] || [];
     const countEl = dom[`count${type.charAt(0).toUpperCase() + type.slice(1)}`];
-    if (countEl) countEl.textContent = items.length;
+    if (countEl) countEl.textContent = formatNumber(items.length);
 
     const listEl = dom[`list${type.charAt(0).toUpperCase() + type.slice(1)}`];
     if (!listEl) continue;
@@ -733,7 +732,7 @@ function renderResults() {
       empty.style.color = 'var(--text-muted)';
       empty.style.fontSize = '12px';
       empty.style.padding = '8px 16px';
-      empty.textContent = 'Ninguno';
+      empty.textContent = t('none');
       listEl.appendChild(empty);
       continue;
     }
@@ -764,10 +763,12 @@ function createBookmarkItem(item) {
   div.className = 'bookmark-item';
 
   // Checkbox
+  const displayTitle = item.title || t('untitled');
   const cb = document.createElement('input');
   cb.type = 'checkbox';
   cb.className = 'bookmark-check';
   cb.value = item.bookmarkId;
+  cb.setAttribute('aria-label', t('selectBookmarkAria', [displayTitle]));
   if (state.selectedIds.has(item.bookmarkId)) cb.checked = true;
   cb.addEventListener('change', () => updateSelection());
   div.appendChild(cb);
@@ -778,7 +779,7 @@ function createBookmarkItem(item) {
 
   const title = document.createElement('div');
   title.className = 'bookmark-title';
-  title.textContent = item.title || '(sin título)';
+  title.textContent = displayTitle;
   info.appendChild(title);
 
   if (item.path && item.path.length > 0) {
@@ -810,7 +811,7 @@ function createBookmarkItem(item) {
   // Status badge
   const badge = document.createElement('span');
   badge.className = `bookmark-status status-${getStatusClass(item)}`;
-  badge.textContent = `${item.icon || ''} ${item.label || ''}`;
+  badge.textContent = `${item.icon || ''} ${resultLabel(item, t)}`;
   div.appendChild(badge);
 
   return div;
@@ -853,8 +854,8 @@ function renderDuplicates() {
     header.className = 'duplicate-header';
     const countEl = document.createElement('span');
     countEl.className = 'dup-count';
-    const kindLabel = group.kind === 'possible' ? 'Posible duplicado' : 'Duplicado exacto';
-    countEl.textContent = `${group.count} copias · ${kindLabel}${allDead ? ' · todas caídas' : ''}`;
+    const kindLabel = group.kind === 'possible' ? t('duplicatePossible') : t('duplicateExact');
+    countEl.textContent = `${t('duplicateCopies', [formatNumber(group.count)])} · ${kindLabel}${allDead ? t('duplicateAllDeadSuffix') : ''}`;
     header.appendChild(countEl);
     const urlEl = document.createElement('span');
     urlEl.className = 'dup-url';
@@ -879,7 +880,7 @@ function renderDuplicates() {
         // Keep this one unless the scan confirmed every copy is dead.
         const badge = document.createElement('span');
         badge.className = 'keep-badge';
-        badge.textContent = '✓ Conservar';
+        badge.textContent = t('duplicateKeepBadge');
         item.appendChild(badge);
       } else {
         // Mark for deletion (never preselected)
@@ -890,17 +891,18 @@ function renderDuplicates() {
         cb.dataset.removeId = bm.id;
         cb.dataset.kind = group.kind || 'exact';
         cb.checked = false;
+        cb.setAttribute('aria-label', t('selectDuplicateAria', [bm.title || t('untitled')]));
         item.appendChild(cb);
       }
 
       const title = document.createElement('span');
       title.className = 'dup-title';
-      title.textContent = bm.title || '(sin título)';
+      title.textContent = bm.title || t('untitled');
       item.appendChild(title);
 
       const folder = document.createElement('span');
       folder.className = 'dup-folder';
-      folder.textContent = bm.path ? bm.path[bm.path.length - 1] || 'raíz' : 'raíz';
+      folder.textContent = bm.path ? bm.path[bm.path.length - 1] || t('folderRoot') : t('folderRoot');
       item.appendChild(folder);
 
       items.appendChild(item);
@@ -946,7 +948,14 @@ function updateSelection() {
     state.selectedIds.add(cb.dataset.removeId);
   });
 
-  dom.selectedCount.textContent = state.selectedIds.size.toLocaleString();
+  const selectedCount = state.selectedIds.size;
+  if (selectedCount === 0) {
+    dom.selectedInfo.textContent = t('selectedZero');
+  } else if (selectedCount === 1) {
+    dom.selectedInfo.textContent = t('selectedOne');
+  } else {
+    dom.selectedInfo.textContent = t('selectedOther', [formatNumber(selectedCount)]);
+  }
   const locked = isScanActive();
   dom.btnClean.disabled = locked || state.selectedIds.size === 0;
   if (dom.btnCleanDupes) dom.btnCleanDupes.disabled = locked;
@@ -998,19 +1007,19 @@ function confirmClean() {
   );
   let extra = '';
   if (duplicateInfo.protectedGroups > 0) {
-    const label = duplicateInfo.protectedGroups === 1
-      ? '1 grupo de duplicados'
-      : `${duplicateInfo.protectedGroups} grupos de duplicados`;
-    extra += ` Se conservará una copia de ${label}.`;
+    extra += duplicateInfo.protectedGroups === 1
+      ? t('confirmProtectedOne')
+      : t('confirmProtectedOther', [formatNumber(duplicateInfo.protectedGroups)]);
   }
   if (duplicateInfo.allDeadGroups > 0) {
-    const label = duplicateInfo.allDeadGroups === 1
-      ? '1 grupo de duplicados'
-      : `${duplicateInfo.allDeadGroups} grupos de duplicados`;
-    extra += ` Todos los marcadores de ${label} están confirmados como caídos: se eliminarán todas las copias, sin conservar ninguna.`;
+    extra += duplicateInfo.allDeadGroups === 1
+      ? t('confirmAllDeadOne')
+      : t('confirmAllDeadOther', [formatNumber(duplicateInfo.allDeadGroups)]);
   }
 
-  dom.confirmText.textContent = `Se eliminarán ${count} marcador${count !== 1 ? 'es' : ''}.${extra} Podrás deshacerlo con «Deshacer». ¿Estás seguro?`;
+  dom.confirmText.textContent = count === 1
+    ? t('confirmDeleteOne', [extra])
+    : t('confirmDeleteOther', [formatNumber(count), extra]);
   dom.confirmOverlay.style.display = 'flex';
 }
 
@@ -1025,7 +1034,7 @@ async function executeClean() {
   if (ids.length === 0) return;
 
   dom.btnClean.disabled = true;
-  dom.btnClean.textContent = 'Eliminando...';
+  dom.btnClean.textContent = t('deleting');
 
   try {
     const resp = await chrome.runtime.sendMessage({
@@ -1038,20 +1047,20 @@ async function executeClean() {
       showToast(outcome.message, outcome.type);
 
       if (resp.errors && resp.errors.length > 0) {
-        console.warn('Errores al eliminar:', resp.errors);
+        console.warn(t('warnDeleteErrors'), resp.errors);
       }
 
       // Reload stored results, duplicates and counters from the background.
       await refreshFromBackground();
     } else {
-      showToast(`Error: ${resp.error}`, 'error');
+      showToast(t('deleteErrorPrefix', [resp.error]), 'error');
     }
   } catch (err) {
-    showToast(`Error al eliminar: ${err.message}`, 'error');
+    showToast(t('errorDeleting', [err.message]), 'error');
   }
 
   dom.btnClean.disabled = false;
-  dom.btnClean.textContent = '🗑 Limpiar seleccionados';
+  dom.btnClean.textContent = t('cleanSelected');
 }
 
 // ---- Backup and undo ----
@@ -1061,7 +1070,7 @@ async function exportBackup() {
   try {
     const resp = await chrome.runtime.sendMessage({ action: 'exportBackup' });
     if (!resp || !resp.success) {
-      showToast(`Error al exportar: ${resp?.error || 'respuesta inválida'}`, 'error');
+      showToast(t('errorExporting', [resp?.error || t('invalidResponse')]), 'error');
       return;
     }
     const blob = new Blob([resp.html], { type: 'text/html;charset=utf-8' });
@@ -1073,9 +1082,9 @@ async function exportBackup() {
     anchor.click();
     anchor.remove();
     URL.revokeObjectURL(url);
-    showToast('💾 Respaldo exportado.', 'success');
+    showToast(t('exportSuccess'), 'success');
   } catch (err) {
-    showToast(`Error al exportar: ${err.message}`, 'error');
+    showToast(t('errorExporting', [err.message]), 'error');
   } finally {
     dom.btnExport.disabled = false;
   }
@@ -1105,13 +1114,13 @@ async function undoLastDeletion() {
     const outcome = formatUndoResult(resp);
     showToast(outcome.message, outcome.type);
     if (resp && resp.errors && resp.errors.length > 0) {
-      console.warn('Errores al deshacer:', resp.errors);
+      console.warn(t('warnUndoErrors'), resp.errors);
     }
     if (resp && resp.success) {
       await refreshFromBackground();
     }
   } catch (err) {
-    showToast(`Error al deshacer: ${err.message}`, 'error');
+    showToast(t('errorUndoing', [err.message]), 'error');
   } finally {
     await refreshUndoButton();
   }
@@ -1142,7 +1151,7 @@ function resetUI() {
   dom.btnScan.style.display = 'inline-flex';
   dom.btnCancel.style.display = 'none';
   dom.progressContainer.style.display = 'none';
-  dom.btnScan.textContent = state.scanCompleted ? 'Volver a escanear' : 'Escanear todo';
+  dom.btnScan.textContent = state.scanCompleted ? t('scanAgain') : t('scanAll');
   updateScanActionLock();
 }
 

@@ -171,3 +171,35 @@
 - [x] Every refusal path in both permission flows sends `clearPendingScanRequest`; the background serializes it with pending-request storage and removes `scrubPendingScanRequest`.
 - [x] Tests: `refusing permission clears the pending scan flag so no scan starts later`, `popup clears the pending scan flag on every refusal path`.
 
+### 4. Small action buttons look unstyled
+- [x] "Select dead", "Select duplicates" and "Deselect all" now use `.btn-secondary` plus `.btn-sm` in both pages, so they get the secondary background/text, hover, `:focus-visible` outline and disabled styles.
+- [x] Tests: `select-dead, select-duplicates and deselect-all use secondary button styling`.
+
+### 5. Duplicates "Clean selected" enabled with no duplicate selected
+- [x] `#btnCleanDupes` starts `disabled` in both pages and stays disabled until at least one `.dupe-check` is checked in the duplicates tab.
+- [x] Tests: `Clean selected in the duplicates tab starts disabled and follows duplicate selection`.
+
+### 6. Duplicate rows show the bookmark title as folder
+- [x] Added `formatFolderPath` using `folderPath` (or `path` without the title for older data) joined with ` › `, e.g. "Bookmarks bar › Lab", falling back to the localized root label.
+- [x] Tests: `duplicate rows show the folder path instead of the bookmark title`.
+
+### 7. Duplicate heading shows normalized URL
+- [x] Added `sortDuplicateGroup` and render the real URL of the kept (oldest) bookmark in the group heading; `normalizedUrl` remains only a fallback.
+- [x] Tests: `duplicate group heading shows the real URL of the kept bookmark`.
+
+### 8. Scan-complete toast count disagrees with Problems tab
+- [x] Added `summarizeResults` and `formatScanSummary`; the Problems badge, dead stat and toast now use the same review count, and the toast reports dead links, e.g. "Scan complete: 4 to review, 1 dead.".
+- [x] Tests: `scan-complete toast uses the Problems count and reports dead links`.
+
+### 9. Welcome text hardcodes a bookmark count
+- [x] Removed "~1700 bookmarks" from `emptyHint` in both locales instead of hardcoding a number.
+- [x] Tests: `welcome hint has no hardcoded bookmark count`.
+
+### 10. Statistics labels split words in Spanish
+- [x] `.stat-label` uses normal word wrapping with no hyphenation or anywhere-breaking; Spanish "Redirecciones" fits at 800px with the compact 12px label size and 0.4px letter spacing.
+- [x] Tests: `statistics labels never split words and fit at 800px in both languages`.
+
+### 11. Header, stats, tabs and bottom bar leave little room at 800x600
+- [x] Compacted both stylesheets (paddings, font sizes, badges, section headers/actions and result rows) while keeping every font size at 12px or larger; the layout budget fits at least 3 results in the worst case of two open sections.
+- [x] Tests: `compact popup layout shows at least 3 results at 800x600 with no text below 12px`.
+

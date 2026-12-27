@@ -75,7 +75,7 @@
     "message": "Escanea cada enlace para saber cuáles siguen funcionando, cuáles están caídos, redirigen o tienen errores."
   },
   "emptyHint": {
-    "message": "Con ~1700 marcadores puede tomar unos minutos. Paciencia 🙌"
+    "message": "Escanear puede tomar unos minutos. Paciencia 🙌"
   },
   "startScan": {
     "message": "Comenzar escaneo"
@@ -185,14 +185,33 @@
   "scanCanceled": {
     "message": "Escaneo cancelado"
   },
-  "scanCompleteProblemsOne": {
-    "message": "✨ Escaneo completo. 1 marcador con problemas encontrado."
+  "scanCompleteOneOne": {
+    "message": "Escaneo completo: 1 para revisar, 1 caído."
   },
-  "scanCompleteProblemsOther": {
-    "message": "✨ Escaneo completo. $COUNT$ marcadores con problemas encontrados.",
+  "scanCompleteOneOther": {
+    "message": "Escaneo completo: 1 para revisar, $DEAD$ caídos.",
     "placeholders": {
-      "count": {
+      "dead": {
         "content": "$1"
+      }
+    }
+  },
+  "scanCompleteOtherOne": {
+    "message": "Escaneo completo: $REVIEW$ para revisar, 1 caído.",
+    "placeholders": {
+      "review": {
+        "content": "$1"
+      }
+    }
+  },
+  "scanCompleteOtherOther": {
+    "message": "Escaneo completo: $REVIEW$ para revisar, $DEAD$ caídos.",
+    "placeholders": {
+      "review": {
+        "content": "$1"
+      },
+      "dead": {
+        "content": "$2"
       }
     }
   },

@@ -75,7 +75,7 @@
     "message": "Scan each link to see which ones still work, which are dead, redirect or have errors."
   },
   "emptyHint": {
-    "message": "With ~1700 bookmarks it can take a few minutes. Hang in there 🙌"
+    "message": "Scanning can take a few minutes. Hang in there 🙌"
   },
   "startScan": {
     "message": "Start scan"
@@ -185,14 +185,33 @@
   "scanCanceled": {
     "message": "Scan canceled"
   },
-  "scanCompleteProblemsOne": {
-    "message": "✨ Scan complete. 1 bookmark with problems found."
+  "scanCompleteOneOne": {
+    "message": "Scan complete: 1 to review, 1 dead."
   },
-  "scanCompleteProblemsOther": {
-    "message": "✨ Scan complete. $COUNT$ bookmarks with problems found.",
+  "scanCompleteOneOther": {
+    "message": "Scan complete: 1 to review, $DEAD$ dead.",
     "placeholders": {
-      "count": {
+      "dead": {
         "content": "$1"
+      }
+    }
+  },
+  "scanCompleteOtherOne": {
+    "message": "Scan complete: $REVIEW$ to review, 1 dead.",
+    "placeholders": {
+      "review": {
+        "content": "$1"
+      }
+    }
+  },
+  "scanCompleteOtherOther": {
+    "message": "Scan complete: $REVIEW$ to review, $DEAD$ dead.",
+    "placeholders": {
+      "review": {
+        "content": "$1"
+      },
+      "dead": {
+        "content": "$2"
       }
     }
   },

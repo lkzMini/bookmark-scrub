@@ -9,6 +9,10 @@ import {
   isHttpUrl,
   formatUndoResult,
   formatDeleteResult,
+  formatFolderPath,
+  formatScanSummary,
+  sortDuplicateGroup,
+  summarizeResults,
   allBookmarksConfirmedDead,
   getDuplicateSelectionWarnings,
   resultLabel,
@@ -113,6 +117,16 @@ function isScanActive() {
   return state.scanRunning || state.scanPaused;
 }
 
+function hasDuplicateSelection() {
+  return document.querySelectorAll('.dupe-check:checked').length > 0;
+}
+
+function updateDuplicateCleanButton() {
+  if (dom.btnCleanDupes) {
+    dom.btnCleanDupes.disabled = isScanActive() || !hasDuplicateSelection();
+  }
+}
+
 function updateScanActionLock() {
   const locked = isScanActive();
   if (dom.btnUndo) {
@@ -122,7 +136,7 @@ function updateScanActionLock() {
       refreshUndoButton();
     }
   }
-  if (dom.btnCleanDupes) dom.btnCleanDupes.disabled = locked;
+  if (dom.btnCleanDupes) dom.btnCleanDupes.disabled = locked || !hasDuplicateSelection();
   dom.btnClean.disabled = locked || state.selectedIds.size === 0;
   updatePausedPermissionUI();
 }
@@ -716,7 +730,7 @@ async function refreshFromBackground() {
   updateSelection();
   await refreshUndoButton();
 
-  if (state.results.filter((r) => r.severity >= 1).length === 0) {
+  if (summarizeResults(state.results).review === 0) {
     dom.actionBar.style.display = 'none';
   } else {
     dom.actionBar.style.display = 'flex';
@@ -804,17 +818,10 @@ async function handleComplete(msg) {
   renderDuplicates();
   renderAllBookmarks();
 
-  const problemCount = state.results.filter(
-    (r) => r.severity >= 2
-  ).length;
+  const { review, dead } = summarizeResults(state.results);
 
-  if (problemCount > 0) {
-    showToast(
-      problemCount === 1
-        ? t('scanCompleteProblemsOne')
-        : t('scanCompleteProblemsOther', [formatNumber(problemCount)]),
-      'success'
-    );
+  if (review > 0) {
+    showToast(formatScanSummary(review, dead), 'success');
   } else {
     showToast(t('scanCompleteOk'), 'success');
   }
@@ -823,13 +830,14 @@ async function handleComplete(msg) {
 // ---- Render: Stats ----
 function renderStats() {
   const byType = groupByType(state.results);
+  const summary = summarizeResults(state.results);
   dom.statChecked.textContent = formatNumber(state.results.length);
-  dom.statDead.textContent = formatNumber((byType.dead || []).length);
+  dom.statDead.textContent = formatNumber(summary.dead);
   dom.statErrors.textContent = formatNumber((byType.errors || []).length);
   dom.statRedirects.textContent = formatNumber((byType.redirects || []).length);
   dom.statDupes.textContent = formatNumber(state.duplicates.length);
 
-  dom.badgeProblems.textContent = formatNumber(state.results.filter(r => r.severity >= 1).length);
+  dom.badgeProblems.textContent = formatNumber(summary.review);
   dom.badgeDuplicates.textContent = formatNumber(state.duplicates.length);
 }
 
@@ -953,6 +961,7 @@ function renderDuplicates() {
   if (!state.duplicates || state.duplicates.length === 0) {
     dom.duplicatesEmpty.style.display = 'flex';
     if (dom.dupesToolbar) dom.dupesToolbar.style.display = 'none';
+    updateDuplicateCleanButton();
     return;
   }
 
@@ -968,6 +977,10 @@ function renderDuplicates() {
       state.results
     );
 
+    // Sort by dateAdded (oldest first = keep)
+    const sorted = sortDuplicateGroup(group);
+    const kept = sorted[0];
+
     // Header
     const header = document.createElement('div');
     header.className = 'duplicate-header';
@@ -978,18 +991,13 @@ function renderDuplicates() {
     header.appendChild(countEl);
     const urlEl = document.createElement('span');
     urlEl.className = 'dup-url';
-    urlEl.textContent = group.normalizedUrl;
+    urlEl.textContent = kept?.url || group.normalizedUrl;
     header.appendChild(urlEl);
     groupEl.appendChild(header);
 
     // Items
     const items = document.createElement('div');
     items.className = 'duplicate-items';
-
-    // Sort by dateAdded (oldest first = keep)
-    const sorted = [...group.bookmarks].sort(
-      (a, b) => (a.dateAdded || 0) - (b.dateAdded || 0)
-    );
 
     sorted.forEach((bm, idx) => {
       const item = document.createElement('div');
@@ -1021,7 +1029,7 @@ function renderDuplicates() {
 
       const folder = document.createElement('span');
       folder.className = 'dup-folder';
-      folder.textContent = bm.path ? bm.path[bm.path.length - 1] || t('folderRoot') : t('folderRoot');
+      folder.textContent = formatFolderPath(bm, t);
       item.appendChild(folder);
 
       items.appendChild(item);
@@ -1030,6 +1038,8 @@ function renderDuplicates() {
     groupEl.appendChild(items);
     dom.duplicatesList.appendChild(groupEl);
   }
+
+  updateDuplicateCleanButton();
 }
 
 // ---- Render: All bookmarks sorted by severity ----
@@ -1077,7 +1087,7 @@ function updateSelection() {
   }
   const locked = isScanActive();
   dom.btnClean.disabled = locked || state.selectedIds.size === 0;
-  if (dom.btnCleanDupes) dom.btnCleanDupes.disabled = locked;
+  if (dom.btnCleanDupes) dom.btnCleanDupes.disabled = locked || !hasDuplicateSelection();
 }
 
 function toggleSelectAll(section, checked) {

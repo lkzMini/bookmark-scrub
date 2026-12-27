@@ -22,6 +22,9 @@ All notable changes to Bookmark Scrub are documented in this file.
 
 - Toolbar popup keeps its fixed 800×600 size instead of shrinking to a narrow window.
 - A scan paused because website access was removed now offers an “Allow and continue” button in both pages to resume the same scan from its saved position, and refusing permission can never leave a pending scan that starts later.
+- Secondary action buttons now have proper secondary styling with hover, focus and disabled states; “Clean selected” in Duplicates stays disabled until a duplicate is selected.
+- Duplicate rows show the folder path instead of the bookmark title, and duplicate group headings show the real URL of the kept bookmark instead of a normalized URL.
+- The scan-complete toast now uses the same review count as the Problems tab and reports dead links, the welcome hint no longer hardcodes a bookmark count, statistics labels no longer split words in Spanish, and the compact layout shows at least 3 results at 800×600 with no text below 12px.
 
 ### Privacy and security
 

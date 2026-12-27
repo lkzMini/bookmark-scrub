@@ -137,7 +137,11 @@
   - Removed the dead auth section from HTML, locales, JS and CSS; removed unused `totalBookmarks`, `currentTab`, `$$`, tab DOM refs, `#selectedCount`, scrollbar rules and unused CSS variables.
 
 ### Step 4 - Documents
-- [ ] README.md (English + Spanish summary), PRIVACY.md, LICENSE (MIT), CHANGELOG.md, package license.
+- [x] README.md (English + Spanish summary), PRIVACY.md, LICENSE (MIT), CHANGELOG.md, package license.
+  - README covers what it does/never does, install from release zip via chrome://extensions developer mode / Load unpacked, usage, result meanings, undo, permissions table, known limits and tests.
+  - PRIVACY.md documents local storage keys and the only outgoing requests (bookmarked URLs, no cookies/credentials, status and final URL only).
+  - LICENSE is MIT "Copyright (c) 2026 lkzMini"; `package.json` has `"license": "MIT"`; CHANGELOG.md starts at 1.0.0.
+  - No personal data, local paths or image placeholders; `tests/docs.test.js` verifies the documents.
 
 ### Step 5 - Package
 - [ ] Zip script, zip verification, GitHub Actions workflow.

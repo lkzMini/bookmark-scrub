@@ -56,18 +56,18 @@
     <div class="progress-bar">
       <div id="progressFill" class="progress-fill"></div>
     </div>
-    <span id="progressLabel" class="progress-label" data-i18n="starting"></span>
+    <span id="progressLabel" class="progress-label" data-i18n="starting" aria-live="polite"></span>
   </div>
 
   <!-- ===== TABS ===== -->
-  <nav id="tab-bar">
-    <button class="tab active" data-tab="problems" id="tabProblems">
+  <nav id="tab-bar" role="tablist">
+    <button class="tab active" data-tab="problems" id="tabProblems" role="tab" aria-selected="true" aria-controls="tabContent-problems" tabindex="0">
       <span data-i18n="tabProblems"></span> <span id="badgeProblems" class="badge">0</span>
     </button>
-    <button class="tab" data-tab="duplicates" id="tabDuplicates">
+    <button class="tab" data-tab="duplicates" id="tabDuplicates" role="tab" aria-selected="false" aria-controls="tabContent-duplicates" tabindex="-1">
       <span data-i18n="tabDuplicates"></span> <span id="badgeDuplicates" class="badge">0</span>
     </button>
-    <button class="tab" data-tab="all" id="tabAll">
+    <button class="tab" data-tab="all" id="tabAll" role="tab" aria-selected="false" aria-controls="tabContent-all" tabindex="-1">
       <span data-i18n="tabAll"></span>
     </button>
   </nav>
@@ -80,13 +80,13 @@
       <div class="permission-icon" aria-hidden="true">🔐</div>
       <h2 id="permissionTitle" data-i18n="permissionTitle"></h2>
       <p data-i18n="permissionText"></p>
-      <p id="permissionStatus" class="permission-status" style="display:none"></p>
+      <p id="permissionStatus" class="permission-status" style="display:none" role="alert"></p>
       <div class="permission-actions">
         <button id="btnAllowScan" class="btn btn-primary" data-i18n="allowAndScan"></button>
         <button id="btnPermissionNotNow" class="btn btn-secondary" data-i18n="notNow"></button>
       </div>
     </section>
-    <p id="permission-note" class="permission-note" style="display:none"></p>
+    <p id="permission-note" class="permission-note" style="display:none" role="status"></p>
 
     <!-- Empty state / before scan -->
     <div id="empty-state" class="empty-state">
@@ -104,7 +104,7 @@
     </div>
 
     <!-- ===== TAB: PROBLEMS (default) ===== -->
-    <div id="tabContent-problems" class="tab-content active">
+    <div id="tabContent-problems" class="tab-content active" role="tabpanel" aria-labelledby="tabProblems">
 
       <!-- Section: Dead -->
       <details class="result-section" id="section-dead" open>
@@ -151,27 +151,10 @@
         <div class="section-actions">
           <label class="select-all-label">
             <input type="checkbox" class="select-all" data-section="redirects" />
-            <span data-i18n="selectAllFeminine"></span>
-          </label>
-        </div>
-        <div id="list-redirects" class="bookmark-list"></div>
-      </details>
-
-      <!-- Section: Auth Required -->
-      <details class="result-section" id="section-auth">
-        <summary class="section-header">
-          <span class="section-icon" aria-hidden="true">🔒</span>
-          <span class="section-title" data-i18n="sectionAuth"></span>
-          <span class="section-count" id="count-auth">0</span>
-          <span class="section-toggle" aria-hidden="true">▶</span>
-        </summary>
-        <div class="section-actions">
-          <label class="select-all-label">
-            <input type="checkbox" class="select-all" data-section="auth" />
             <span data-i18n="selectAll"></span>
           </label>
         </div>
-        <div id="list-auth" class="bookmark-list"></div>
+        <div id="list-redirects" class="bookmark-list"></div>
       </details>
 
       <!-- Section: OK -->
@@ -187,7 +170,7 @@
     </div>
 
     <!-- ===== TAB: DUPLICATES ===== -->
-    <div id="tabContent-duplicates" class="tab-content">
+    <div id="tabContent-duplicates" class="tab-content" role="tabpanel" aria-labelledby="tabDuplicates">
       <div class="duplicates-toolbar" id="dupesToolbar" style="display:none">
         <label class="select-all-label">
           <input type="checkbox" id="selectAllDupes" />
@@ -204,7 +187,7 @@
     </div>
 
     <!-- ===== TAB: ALL ===== -->
-    <div id="tabContent-all" class="tab-content">
+    <div id="tabContent-all" class="tab-content" role="tabpanel" aria-labelledby="tabAll">
       <div id="all-content">
         <div class="empty-state" id="all-empty">
           <p data-i18n="allEmpty"></p>
@@ -229,7 +212,7 @@
   </footer>
 
   <!-- ===== OVERLAY CONFIRMATION ===== -->
-  <div id="confirmOverlay" class="overlay" style="display:none" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+  <div id="confirmOverlay" class="overlay" style="display:none" role="dialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmText">
     <div class="overlay-content">
       <h3 id="confirmTitle" data-i18n="confirmTitle"></h3>
       <p id="confirmText" data-i18n="confirmDefaultText"></p>

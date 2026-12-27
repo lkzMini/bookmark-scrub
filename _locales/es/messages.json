@@ -92,17 +92,11 @@
   "sectionRedirects": {
     "message": "Redirecciones"
   },
-  "sectionAuth": {
-    "message": "Acceso restringido"
-  },
   "sectionOk": {
     "message": "Funcionan"
   },
   "selectAll": {
     "message": "Seleccionar todos"
-  },
-  "selectAllFeminine": {
-    "message": "Seleccionar todas"
   },
   "selectAllExactDuplicates": {
     "message": "Seleccionar duplicados exactos"
@@ -378,6 +372,9 @@
   },
   "recoveredFolderTitle": {
     "message": "Bookmark Scrub - Recuperados"
+  },
+  "checkedBeforeRestoring": {
+    "message": "Verificado antes de restaurar"
   },
   "labelOk": {
     "message": "OK"

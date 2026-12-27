@@ -14,12 +14,12 @@ import {
   resultLabel,
 } from './lib/logic.js';
 import { t, formatNumber, applyI18n } from './lib/i18n.js';
+import { handleDialogKeydown, restoreFocus } from './lib/a11y.js';
 
 applyI18n();
 
 // ---- Local state ----
 const state = {
-  totalBookmarks: 0,
   results: [],           // All scan results
   duplicates: [],        // Duplicate groups
   selectedIds: new Set(),
@@ -27,40 +27,26 @@ const state = {
   scanPaused: false,
   scanPausedReason: null,
   scanCompleted: false,
-  currentTab: 'problems',
 };
+
+let confirmTrigger = null;
 
 const SCAN_ORIGINS = ['http://*/*', 'https://*/*'];
 
-// ---- Type to section mapping ----
+// ---- Type to section mapping (anything else is treated as unverified) ----
 const TYPE_SECTIONS = {
   not_found: 'dead',
   gone: 'dead',
   invalid_url: 'dead',
-  unverified: 'errors',
-  timeout: 'errors',
-  server_error: 'errors',
-  ssl_error: 'errors',
-  connection_reset: 'errors',
-  network_error: 'errors',
-  unknown_error: 'errors',
-  dns_failure: 'errors',
-  connection_refused: 'errors',
-  auth_required: 'errors',
-  forbidden: 'errors',
-  rate_limited: 'errors',
   redirected: 'redirects',
   ok: 'ok',
   skipped: 'ok',
-  unknown: 'errors',
-  no_internet: 'errors',
 };
 
-const TYPE_ORDER = ['dead', 'errors', 'redirects', 'auth', 'ok'];
+const TYPE_ORDER = ['dead', 'errors', 'redirects', 'ok'];
 
 // ---- DOM refs ----
 const $ = (s) => document.querySelector(s);
-const $$ = (s) => document.querySelectorAll(s);
 
 const dom = {
   btnScan: $('#btnScan'),
@@ -94,9 +80,6 @@ const dom = {
   btnPermissionNotNow: $('#btnPermissionNotNow'),
 
   // Tabs
-  tabProblems: $('#tabProblems'),
-  tabDuplicates: $('#tabDuplicates'),
-  tabAll: $('#tabAll'),
   badgeProblems: $('#badgeProblems'),
   badgeDuplicates: $('#badgeDuplicates'),
 
@@ -104,12 +87,10 @@ const dom = {
   countDead: $('#count-dead'),
   countErrors: $('#count-errors'),
   countRedirects: $('#count-redirects'),
-  countAuth: $('#count-auth'),
   countOk: $('#count-ok'),
   listDead: $('#list-dead'),
   listErrors: $('#list-errors'),
   listRedirects: $('#list-redirects'),
-  listAuth: $('#list-auth'),
   listOk: $('#list-ok'),
 
   // Duplicates
@@ -165,23 +146,82 @@ window.addEventListener('online', () => {
 // does not fire correctly in some versions.
 let pollTimer = null;
 
+function enterRemoteScanUI(progress) {
+  state.scanRunning = Boolean(progress.running);
+  state.scanPaused = Boolean(progress.paused);
+  state.scanPausedReason = state.scanPaused ? (progress.pausedReason || 'offline') : null;
+  state.scanCompleted = false;
+  state.results = [];
+  state.duplicates = [];
+  state.selectedIds = new Set();
+  clearLists();
+  if (dom.selectAllDupes) dom.selectAllDupes.checked = false;
+  document.querySelectorAll('.select-all').forEach((cb) => {
+    cb.checked = false;
+  });
+  renderStats();
+  hidePermissionPanel();
+  dom.permissionNote.style.display = 'none';
+  dom.emptyState.style.display = 'none';
+  dom.loadingState.style.display = 'none';
+  dom.btnScan.style.display = 'none';
+  dom.btnCancel.style.display = 'inline-flex';
+  dom.progressContainer.style.display = 'flex';
+  dom.actionBar.style.display = 'flex';
+  updateScanActionLock();
+  startPollTimer();
+}
+
 async function syncWithBackground() {
   const progress = await chrome.runtime.sendMessage({ action: 'getScanProgress' });
-  if (!progress || !progress.running && !progress.paused && !progress.completed) return;
+  if (!progress) return;
 
-  if ((progress.running || progress.paused) && !state.scanRunning) {
-    // The scan started or paused while we were not looking.
-    state.scanRunning = true;
-    state.scanPaused = !!progress.paused;
-    state.scanCompleted = false;
-    dom.btnScan.style.display = 'none';
-    dom.btnCancel.style.display = 'inline-flex';
-    dom.progressContainer.style.display = 'flex';
-    dom.emptyState.style.display = 'none';
-    dom.loadingState.style.display = 'none';
-    dom.actionBar.style.display = 'flex';
-    updateScanActionLock();
-    startPollTimer();
+  if (progress.cancelled && !progress.running && !progress.paused && !progress.completed) {
+    if (isScanActive()) {
+      stopPollTimer();
+      state.scanRunning = false;
+      state.scanPaused = false;
+      state.scanPausedReason = null;
+      state.scanCompleted = false;
+      resetUI();
+      updateScanActionLock();
+    }
+    return;
+  }
+
+  if (!progress.running && !progress.paused && !progress.completed) return;
+
+  if (progress.running || progress.paused) {
+    // The scan started, paused or resumed, possibly from another window.
+    if (!isScanActive()) {
+      enterRemoteScanUI(progress);
+    } else {
+      state.scanRunning = Boolean(progress.running);
+      state.scanPaused = Boolean(progress.paused);
+      state.scanPausedReason = state.scanPaused ? (progress.pausedReason || 'offline') : null;
+      state.scanCompleted = false;
+      updateScanActionLock();
+      startPollTimer();
+    }
+
+    if (Array.isArray(progress.results)) state.results = progress.results;
+    const pct = progress.total > 0
+      ? Math.round((progress.checked / progress.total) * 100) : 0;
+    dom.progressFill.style.width = `${pct}%`;
+    dom.progressLabel.textContent = progress.paused
+      ? getPausedLabel(state.scanPausedReason)
+      : t('scanProgressLabel', [
+        formatNumber(progress.checked),
+        formatNumber(progress.total),
+        formatNumber(pct),
+      ]);
+    dom.statChecked.textContent = formatNumber(progress.checked);
+    renderStats();
+    if (state.results.length > 0) {
+      renderResults();
+      renderAllBookmarks();
+    }
+    return;
   }
 
   if (progress.completed && !state.scanCompleted) {
@@ -207,35 +247,6 @@ async function syncWithBackground() {
     renderResults();
     renderDuplicates();
     renderAllBookmarks();
-    return;
-  }
-
-  if (progress.paused) {
-    state.scanPaused = true;
-    state.scanPausedReason = progress.pausedReason || 'offline';
-    dom.progressLabel.textContent = getPausedLabel(state.scanPausedReason);
-    if (progress.results && progress.results.length > state.results.length) {
-      state.results = progress.results;
-      renderStats();
-    }
-    return;
-  }
-
-  if (progress.running) {
-    state.scanPaused = false;
-    state.scanPausedReason = null;
-    const pct = progress.total > 0 ? Math.round((progress.checked / progress.total) * 100) : 0;
-    dom.progressFill.style.width = `${pct}%`;
-    dom.progressLabel.textContent = t('scanProgressLabel', [
-      formatNumber(progress.checked),
-      formatNumber(progress.total),
-      formatNumber(pct),
-    ]);
-    dom.statChecked.textContent = formatNumber(progress.checked);
-    if (progress.results && progress.results.length > state.results.length) {
-      state.results = progress.results;
-      renderStats();
-    }
   }
 }
 
@@ -273,9 +284,22 @@ function bindEvents() {
     });
   }
 
-  // Tab switching
-  document.querySelectorAll('.tab').forEach((tab) => {
+  // Tab switching with arrow-key navigation
+  const tabs = Array.from(document.querySelectorAll('.tab'));
+  tabs.forEach((tab, index) => {
     tab.addEventListener('click', () => switchTab(tab.dataset.tab));
+    tab.addEventListener('keydown', (event) => {
+      let nextIndex = null;
+      if (event.key === 'ArrowRight') nextIndex = (index + 1) % tabs.length;
+      else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + tabs.length) % tabs.length;
+      else if (event.key === 'Home') nextIndex = 0;
+      else if (event.key === 'End') nextIndex = tabs.length - 1;
+      if (nextIndex === null) return;
+      event.preventDefault();
+      const next = tabs[nextIndex];
+      switchTab(next.dataset.tab);
+      next.focus();
+    });
   });
 
   // Smart select buttons
@@ -289,6 +313,10 @@ function bindEvents() {
   // Overlay
   dom.confirmCancel.addEventListener('click', () => hideOverlay());
   dom.confirmOk.addEventListener('click', executeClean);
+  document.addEventListener('keydown', (event) => {
+    if (dom.confirmOverlay.style.display === 'none') return;
+    handleDialogKeydown(event, dom.confirmOverlay, () => hideOverlay());
+  });
 
   // Select all duplicates top checkbox
   if (dom.selectAllDupes) {
@@ -336,7 +364,6 @@ async function loadCachedResults() {
   try {
     const resp = await chrome.runtime.sendMessage({ action: 'getStats' });
     if (resp.success) {
-      state.totalBookmarks = resp.total;
       dom.statTotal.textContent = formatNumber(resp.total);
     }
 
@@ -365,8 +392,9 @@ async function loadCachedResults() {
     }
 
     if (progress.running || progress.paused) {
-      state.scanRunning = true;
-      state.scanPaused = !!progress.paused;
+      state.scanRunning = Boolean(progress.running);
+      state.scanPaused = Boolean(progress.paused);
+      state.scanPausedReason = state.scanPaused ? (progress.pausedReason || 'offline') : null;
       state.results = progress.results || [];
 
       dom.btnScan.style.display = 'none';
@@ -376,24 +404,20 @@ async function loadCachedResults() {
       dom.loadingState.style.display = 'none';
       dom.actionBar.style.display = 'flex';
 
-      if (progress.paused) {
-        state.scanPausedReason = progress.pausedReason || 'offline';
-        dom.progressLabel.textContent = getPausedLabel(state.scanPausedReason);
-      }
+      const pct = progress.total > 0
+        ? Math.round((progress.checked / progress.total) * 100) : 0;
+      dom.progressFill.style.width = `${pct}%`;
+      dom.progressLabel.textContent = state.scanPaused
+        ? getPausedLabel(state.scanPausedReason)
+        : t('scanProgressLabel', [
+          formatNumber(progress.checked),
+          formatNumber(progress.total),
+          formatNumber(pct),
+        ]);
+      dom.statChecked.textContent = formatNumber(progress.checked);
 
       // Show partial results if any
       if (state.results.length > 0) {
-        const pct = progress.total > 0
-          ? Math.round((progress.checked / progress.total) * 100) : 0;
-        dom.progressFill.style.width = `${pct}%`;
-        if (!progress.paused) {
-          dom.progressLabel.textContent = t('scanProgressLabel', [
-            formatNumber(progress.checked),
-            formatNumber(progress.total),
-            formatNumber(pct),
-          ]);
-        }
-        dom.statChecked.textContent = formatNumber(progress.checked);
         renderStats();
         renderResults();
         renderAllBookmarks();
@@ -441,6 +465,7 @@ function showPermissionPanel() {
   dom.permissionStatus.style.display = 'none';
   dom.permissionStatus.replaceChildren();
   dom.permissionPanel.style.display = 'flex';
+  if (dom.btnAllowScan) dom.btnAllowScan.focus();
 }
 
 function hidePermissionPanel() {
@@ -500,19 +525,24 @@ function allowAndScan() {
     } else {
       hidePermissionPanel();
       showPermissionNote();
+      if (dom.btnScan) dom.btnScan.focus();
     }
   }).catch(() => {
     hidePermissionPanel();
     showPermissionNote();
+    if (dom.btnScan) dom.btnScan.focus();
   });
 }
 
 function notNowPermission() {
   hidePermissionPanel();
   showPermissionNote();
+  if (dom.btnScan) dom.btnScan.focus();
 }
 
 function prepareScanUI() {
+  hidePermissionPanel();
+  dom.permissionNote.style.display = 'none';
   dom.emptyState.style.display = 'none';
   dom.loadingState.style.display = 'none';
   dom.btnScan.style.display = 'none';
@@ -521,6 +551,7 @@ function prepareScanUI() {
   dom.actionBar.style.display = 'flex';
 
   state.results = [];
+  state.duplicates = [];
   state.selectedIds = new Set();
   state.scanRunning = true;
   state.scanPaused = false;
@@ -533,6 +564,11 @@ function prepareScanUI() {
 
   // Clear lists
   clearLists();
+  if (dom.selectAllDupes) dom.selectAllDupes.checked = false;
+  document.querySelectorAll('.select-all').forEach((cb) => {
+    cb.checked = false;
+  });
+  dom.btnCancel.focus();
 }
 
 async function startScan() {
@@ -550,11 +586,11 @@ async function startScan() {
       return;
     }
     showToast(resp.error || t('errorStartingScan'), 'error');
+    if (dom.btnScan) dom.btnScan.focus();
     return;
   }
 
   dom.statTotal.textContent = formatNumber(resp.total);
-  state.totalBookmarks = resp.total;
 
   startPollTimer();
 }
@@ -568,6 +604,7 @@ async function cancelScan() {
   showToast(t('scanCanceled'), '');
   resetUI();
   updateScanActionLock();
+  if (dom.btnScan) dom.btnScan.focus();
 }
 
 // ---- Progress messages (from service worker) ----
@@ -594,7 +631,6 @@ async function refreshFromBackground() {
       chrome.runtime.sendMessage({ action: 'getScanProgress' }),
     ]);
     if (stats && stats.success) {
-      state.totalBookmarks = stats.total;
       dom.statTotal.textContent = formatNumber(stats.total);
     }
     if (progress && Array.isArray(progress.results)) {
@@ -632,27 +668,55 @@ async function refreshFromBackground() {
 }
 
 function handleProgress(msg) {
-  const pct = msg.total > 0 ? Math.round((msg.checked / msg.total) * 100) : 0;
-  dom.progressFill.style.width = `${pct}%`;
-  if (msg.paused) {
-    state.scanPaused = true;
-    state.scanPausedReason = msg.pausedReason || 'offline';
-    dom.progressLabel.textContent = getPausedLabel(state.scanPausedReason);
-  } else {
+  const wasActive = isScanActive();
+  const active = Boolean(msg.running || msg.paused);
+
+  if (!active) {
+    state.scanRunning = false;
     state.scanPaused = false;
     state.scanPausedReason = null;
+    if (wasActive) {
+      stopPollTimer();
+      if (msg.status === 'cancelled') {
+        state.scanCompleted = false;
+        resetUI();
+      }
+      updateScanActionLock();
+    }
+    return;
+  }
+
+  if (!wasActive) {
+    enterRemoteScanUI(msg);
+  } else {
+    state.scanRunning = Boolean(msg.running);
+    state.scanPaused = Boolean(msg.paused);
+    state.scanPausedReason = state.scanPaused ? (msg.pausedReason || 'offline') : null;
+    updateScanActionLock();
+    startPollTimer();
+  }
+  state.scanCompleted = false;
+
+  const pct = msg.total > 0 ? Math.round((msg.checked / msg.total) * 100) : 0;
+  dom.progressFill.style.width = `${pct}%`;
+  if (state.scanPaused) {
+    dom.progressLabel.textContent = getPausedLabel(state.scanPausedReason);
+  } else {
     dom.progressLabel.textContent = t('scanProgressLabel', [
       formatNumber(msg.checked),
       formatNumber(msg.total),
       formatNumber(pct),
     ]);
   }
-
   dom.statChecked.textContent = formatNumber(msg.checked);
 
-  if (msg.results && msg.results.length > 0) {
+  if (Array.isArray(msg.results) && msg.results.length >= state.results.length) {
     state.results = msg.results;
     renderStats();
+    if (!wasActive) {
+      renderResults();
+      renderAllBookmarks();
+    }
   }
 }
 
@@ -822,7 +886,6 @@ function getStatusClass(item) {
   if (section === 'dead') return 'dead';
   if (section === 'errors') return 'error';
   if (section === 'redirects') return 'redirect';
-  if (section === 'auth') return 'auth';
   if (section === 'ok') return 'ok';
   return 'default';
 }
@@ -1020,15 +1083,36 @@ function confirmClean() {
   dom.confirmText.textContent = count === 1
     ? t('confirmDeleteOne', [extra])
     : t('confirmDeleteOther', [formatNumber(count), extra]);
-  dom.confirmOverlay.style.display = 'flex';
+  openConfirmDialog();
 }
 
-function hideOverlay() {
+function openConfirmDialog() {
+  confirmTrigger = document.activeElement;
+  dom.confirmOverlay.style.display = 'flex';
+  dom.confirmCancel.focus();
+}
+
+function hideOverlay({ restore = true } = {}) {
+  const wasOpen = dom.confirmOverlay.style.display !== 'none';
   dom.confirmOverlay.style.display = 'none';
+  if (!wasOpen) return;
+  if (restore) {
+    if (!restoreFocus(confirmTrigger) && dom.btnScan && dom.btnScan.style.display !== 'none') {
+      dom.btnScan.focus();
+    }
+  }
+  confirmTrigger = null;
+}
+
+function focusAfterCleanup() {
+  for (const element of [dom.btnUndo, dom.btnScan, dom.btnScanEmpty, dom.btnClean]) {
+    if (!element || element.disabled || element.style.display === 'none') continue;
+    if (restoreFocus(element)) return;
+  }
 }
 
 async function executeClean() {
-  hideOverlay();
+  hideOverlay({ restore: false });
 
   const ids = Array.from(state.selectedIds);
   if (ids.length === 0) return;
@@ -1061,6 +1145,8 @@ async function executeClean() {
 
   dom.btnClean.disabled = false;
   dom.btnClean.textContent = t('cleanSelected');
+  updateScanActionLock();
+  focusAfterCleanup();
 }
 
 // ---- Backup and undo ----
@@ -1128,13 +1214,15 @@ async function undoLastDeletion() {
 
 // ---- Tabs ----
 function switchTab(tab) {
-  state.currentTab = tab;
-
-  document.querySelectorAll('.tab').forEach((t) => t.classList.remove('active'));
-  document.querySelectorAll('.tab-content').forEach((t) => t.classList.remove('active'));
-
-  document.querySelector(`.tab[data-tab="${tab}"]`).classList.add('active');
-  document.querySelector(`#tabContent-${tab}`).classList.add('active');
+  document.querySelectorAll('.tab').forEach((button) => {
+    const active = button.dataset.tab === tab;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-selected', active ? 'true' : 'false');
+    button.tabIndex = active ? 0 : -1;
+  });
+  document.querySelectorAll('.tab-content').forEach((panel) => {
+    panel.classList.toggle('active', panel.id === `tabContent-${tab}`);
+  });
 }
 
 // ---- Helpers ----

@@ -458,6 +458,17 @@ function findFolderByTitle(tree, title) {
   return found;
 }
 
+function restoredResultFor(item, newId) {
+  if (!item.result) return null;
+  return {
+    ...item.result,
+    bookmarkId: String(newId),
+    title: item.title || item.result.title || '',
+    url: item.url,
+    restoredBeforeScan: true,
+  };
+}
+
 async function ensureRecoveredFolder(tree) {
   const titles = recoveredFolderTitles();
   for (const title of titles) {
@@ -557,16 +568,12 @@ async function undoLastDeletionUnlocked() {
       });
       restored++;
       existingIds.add(String(created.id));
-      if (item.result) {
+      const restoredResult = restoredResultFor(item, created.id);
+      if (restoredResult) {
         restoredItems.push({
           oldId: String(item.id),
           newId: String(created.id),
-          result: {
-            ...item.result,
-            bookmarkId: String(created.id),
-            title: item.title || item.result.title || '',
-            url: item.url,
-          },
+          result: restoredResult,
         });
       }
     } catch (err) {
@@ -598,16 +605,12 @@ async function undoLastDeletionUnlocked() {
         });
         restored++;
         existingIds.add(String(created.id));
-        if (item.result) {
+        const restoredResult = restoredResultFor(item, created.id);
+        if (restoredResult) {
           restoredItems.push({
             oldId: String(item.id),
             newId: String(created.id),
-            result: {
-              ...item.result,
-              bookmarkId: String(created.id),
-              title: item.title || item.result.title || '',
-              url: item.url,
-            },
+            result: restoredResult,
           });
         }
       } catch (fallbackErr) {
@@ -1161,6 +1164,8 @@ function startScan(bookmarkIds) {
     }
 
     await ensureResumeAlarm();
+    // Tell every open page that the scan is active before the first batch.
+    broadcastProgress(false);
     startScanLoop();
     return { success: true, total: bookmarks.length };
   }));
@@ -1235,6 +1240,7 @@ async function resumeScan() {
       return { success: false, error: err.message };
     }
     await ensureResumeAlarm();
+    broadcastProgress(false);
     startScanLoop();
     return { success: true, resumed: true };
   });
@@ -1257,6 +1263,7 @@ async function resumeIfNeeded() {
     scanState.pausedReason = 'offline';
     try { await saveScanState(); } catch { /* ignore */ }
     await ensureResumeAlarm();
+    broadcastProgress(false);
     return;
   }
   await resumeScan();

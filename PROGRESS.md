@@ -121,11 +121,20 @@
 - [x] Fake Chrome now provides `i18n` with locale switching; tests in `tests/i18n.test.js` check both catalogs have the same keys/placeholders, no key is missing or unused, no hardcoded visible page text exists, and English/Spanish outputs work.
 
 ### Step 3 - Details
-- [ ] Lock delete/undo in every open window during a scan.
-- [ ] Restored bookmarks keep last known status marked as "checked before restoring".
-- [ ] Keyboard navigation, focus visibility, Escape dialogs and focus return.
-- [ ] Text contrast >= 4.5:1 and no clipped text in either language.
-- [ ] Remove unused code, styles and texts.
+- [x] Lock delete/undo in every open window during a scan.
+  - Background broadcasts active, paused, cancelled and completed scan states to every open page; the popup applies remote state and calls `updateScanActionLock()`.
+  - Tests in `tests/step3.test.js` cover the broadcasts and the popup handler.
+- [x] Restored bookmarks keep last known status marked as "checked before restoring".
+  - Undo stores `restoredBeforeScan: true` with the previous result; `resultLabel` appends the localized marker ("Checked before restoring" / "Verificado antes de restaurar") until the next scan replaces the results.
+  - Tests cover the marker in both languages, persistence across reopen, and clearing after a new scan.
+- [x] Keyboard navigation, focus visibility, Escape dialogs and focus return.
+  - Added `lib/a11y.js` (focus trap, Escape close, focus restore), roving tabindex/arrow keys on tabs, focus management in the confirmation dialog and permission panel, visible `:focus-visible` outline, and tab/tabpanel/dialog/live-region ARIA attributes.
+  - Tests in `tests/a11y.test.js` and `tests/step3.test.js`.
+- [x] Text contrast >= 4.5:1 and no clipped text in either language.
+  - Updated both stylesheets: accessible text/muted/accent/button/status colors, readable disabled buttons without opacity, and wrapping rules replacing all ellipsis/nowrap clipping. Dialog content scrolls inside 600px height.
+  - Contrast and wrapping tests in `tests/step3.test.js`. Visual check in real Chrome remains in the manual checklist.
+- [x] Remove unused code, styles and texts.
+  - Removed the dead auth section from HTML, locales, JS and CSS; removed unused `totalBookmarks`, `currentTab`, `$$`, tab DOM refs, `#selectedCount`, scrollbar rules and unused CSS variables.
 
 ### Step 4 - Documents
 - [ ] README.md (English + Spanish summary), PRIVACY.md, LICENSE (MIT), CHANGELOG.md, package license.

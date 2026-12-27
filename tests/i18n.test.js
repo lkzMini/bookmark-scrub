@@ -93,7 +93,7 @@ test('every catalog key is used and no used key is missing', async () => {
   }
   for (const file of ['popup.js', 'background.js', 'lib/logic.js', 'lib/i18n.js']) {
     const source = await readFile(new URL(`../${file}`, import.meta.url), 'utf8');
-    for (const match of source.matchAll(/\bt\(\s*['"]([A-Za-z0-9_]+)['"]/g)) {
+    for (const match of source.matchAll(/\b(?:t|translate)\(\s*['"]([A-Za-z0-9_]+)['"]/g)) {
       used.add(match[1]);
     }
     for (const match of source.matchAll(/labelKey:\s*['"]([A-Za-z0-9_]+)['"]/g)) {

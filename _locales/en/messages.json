@@ -92,16 +92,10 @@
   "sectionRedirects": {
     "message": "Redirects"
   },
-  "sectionAuth": {
-    "message": "Restricted access"
-  },
   "sectionOk": {
     "message": "Working"
   },
   "selectAll": {
-    "message": "Select all"
-  },
-  "selectAllFeminine": {
     "message": "Select all"
   },
   "selectAllExactDuplicates": {
@@ -378,6 +372,9 @@
   },
   "recoveredFolderTitle": {
     "message": "Bookmark Scrub - Recovered"
+  },
+  "checkedBeforeRestoring": {
+    "message": "Checked before restoring"
   },
   "labelOk": {
     "message": "OK"

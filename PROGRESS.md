@@ -144,7 +144,11 @@
   - No personal data, local paths or image placeholders; `tests/docs.test.js` verifies the documents.
 
 ### Step 5 - Package
-- [ ] Zip script, zip verification, GitHub Actions workflow.
+- [x] Zip script, zip verification, GitHub Actions workflow.
+  - `scripts/package.mjs` uses only Node built-ins (plus `zlib`) to write `dist/bookmark-scrub-1.0.0.zip` with manifest, background, popup/full pages, styles, `lib`, icons, `_locales` and `LICENSE` only (no tests, `PROGRESS.md`, `.git`, scripts or docs); wired as `npm run package`.
+  - The script re-reads the zip (CRC and size checks), extracts it to a temporary folder, and verifies every file named by `manifest.json` and referenced by the pages exists; the temporary folder is removed.
+  - `.github/workflows/test.yml` runs `node --test` on every push with `permissions: contents: read`.
+  - Tests in `tests/package.test.js` cover zip contents, byte equality with sources, extraction verification failure, built-ins-only imports and the workflow.
 
 ### Step 6 - Push
 - [ ] Clean status, secrets/personal data scan, push `main` to private origin.

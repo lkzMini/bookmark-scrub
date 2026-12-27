@@ -199,6 +199,161 @@ test('two permission-added events with one pending request start only one scan',
   assert.equal(fetchCalls, 1);
 });
 
+test('both pages offer Allow and continue while paused for permission', async () => {
+  const en = JSON.parse(await readFile(new URL('../_locales/en/messages.json', import.meta.url), 'utf8'));
+  const es = JSON.parse(await readFile(new URL('../_locales/es/messages.json', import.meta.url), 'utf8'));
+  assert.equal(en.allowAndContinue.message, 'Allow and continue');
+  assert.equal(es.allowAndContinue.message, 'Permitir y continuar');
+
+  for (const file of ['popup.html', 'full.html']) {
+    const html = await readFile(new URL(`../${file}`, import.meta.url), 'utf8');
+    const start = html.indexOf('id="progress-container"');
+    const end = html.indexOf('id="tab-bar"', start);
+    assert.ok(start >= 0 && end > start, `${file} progress container missing`);
+    const container = html.slice(start, end);
+    assert.match(container, /id="progressLabel"[^>]*aria-live="polite"/);
+    assert.match(container, /id="btnAllowContinue"[^>]*data-i18n="allowAndContinue"/);
+    const labelIndex = container.indexOf('id="progressLabel"');
+    const buttonIndex = container.indexOf('id="btnAllowContinue"');
+    assert.ok(buttonIndex > labelIndex, `${file} button must follow the paused message`);
+    assert.ok(container.indexOf('class="progress-status"') > 0, `${file} button shares the paused status row`);
+  }
+
+  const source = await readFile(new URL('../popup.js', import.meta.url), 'utf8');
+  const start = source.indexOf('function allowAndContinue()');
+  assert.ok(start >= 0);
+  const end = source.indexOf('function notNowPermission()', start);
+  assert.ok(end > start);
+  const block = source.slice(start, end);
+  const requestIndex = block.indexOf('chrome.permissions.request(');
+  assert.ok(requestIndex >= 0);
+  assert.doesNotMatch(block.slice(0, requestIndex), /\bawait\b/);
+  assert.doesNotMatch(block, /requestScanPermission/);
+  assert.match(block, /action: 'resumeScan'/);
+  assert.match(block, /if \(!granted\)\s*\{[\s\S]*updatePausedPermissionUI\(\)/);
+  assert.match(block, /if \(!granted\)\s*\{[\s\S]*focus\(\)/);
+  assert.match(source, /btnAllowContinue\.addEventListener\('click', allowAndContinue\)/);
+
+  const helperStart = source.indexOf('function updatePausedPermissionUI()');
+  const helperEnd = source.indexOf('async function init()', helperStart);
+  const helper = source.slice(helperStart, helperEnd);
+  assert.match(helper, /state\.scanPaused && state\.scanPausedReason === 'permission'/);
+  assert.match(helper, /dom\.btnAllowContinue\.style\.display = show \? 'inline-flex' : 'none'/);
+
+  const lockStart = source.indexOf('function updateScanActionLock()');
+  const lockBlock = source.slice(lockStart, helperStart);
+  assert.match(lockBlock, /updatePausedPermissionUI\(\)/);
+
+  const loadStart = source.indexOf('async function loadCachedResults()');
+  const loadEnd = source.indexOf('// ---- Scanning ----', loadStart);
+  const loadBlock = source.slice(loadStart, loadEnd);
+  const pausedBranchStart = loadBlock.indexOf('if (progress.running || progress.paused)');
+  assert.ok(pausedBranchStart >= 0);
+  assert.match(loadBlock.slice(pausedBranchStart), /updateScanActionLock\(\)/);
+});
+
+test('refusing permission clears the pending scan flag so no scan starts later', async () => {
+  const fake = createFakeChrome({
+    tree: makeTree([{ id: '10', title: 'A', url: 'https://a.test/' }]),
+    grantedOrigins: [],
+  });
+  let fetchCalls = 0;
+  await loadBackground(fake, {
+    fetch: async (url) => {
+      fetchCalls++;
+      return mockResponse(200, url);
+    },
+    online: true,
+  });
+
+  // Send the clear right after the request to cover a quick refusal race.
+  const requested = fake.__dispatchMessage({ action: 'requestScanPermission' });
+  const cleared = fake.__dispatchMessage({ action: 'clearPendingScanRequest' });
+  const [requestResponse, clearResponse] = await Promise.all([requested, cleared]);
+  assert.equal(requestResponse.success, true);
+  assert.equal(clearResponse.success, true);
+  assert.equal(fake.__storageObject().scrubPendingScanRequest, undefined);
+
+  fake.__grantPermissions();
+  await fake.__triggerPermissionsAdded();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(fetchCalls, 0);
+  const progress = await fake.__dispatchMessage({ action: 'getScanProgress' });
+  assert.equal(progress.status, 'idle');
+  assert.equal(progress.results.length, 0);
+});
+
+test('popup clears the pending scan flag on every refusal path', async () => {
+  const source = await readFile(new URL('../popup.js', import.meta.url), 'utf8');
+  const helperStart = source.indexOf('function clearPendingScanRequest()');
+  assert.ok(helperStart >= 0);
+  const helperEnd = source.indexOf('function allowAndScan()', helperStart);
+  const helper = source.slice(helperStart, helperEnd);
+  assert.match(helper, /action: 'clearPendingScanRequest'/);
+
+  const start = source.indexOf('function allowAndScan()');
+  const end = source.indexOf('function allowAndContinue()', start);
+  const block = source.slice(start, end);
+  assert.ok((block.match(/clearPendingScanRequest\(\)/g) || []).length >= 3,
+    'sync throw, false result and rejection must all clear the pending request');
+  assert.match(block, /if \(granted\)[\s\S]*?\} else \{\s*clearPendingScanRequest\(\)/);
+  assert.match(block, /\}\)\.catch\(\(\) => \{\s*clearPendingScanRequest\(\)/);
+
+  const contStart = source.indexOf('function allowAndContinue()');
+  const contEnd = source.indexOf('function notNowPermission()', contStart);
+  const contBlock = source.slice(contStart, contEnd);
+  assert.ok((contBlock.match(/clearPendingScanRequest\(\)/g) || []).length >= 3,
+    'refusing permission to continue must also clear any pending request');
+});
+
+test('allowing permission again continues the same paused scan from its saved position', async () => {
+  const children = [];
+  for (let i = 0; i < 9; i++) {
+    children.push({ id: String(10 + i), title: `B${i}`, url: `https://b${i}.test/` });
+  }
+  const fake = createFakeChrome({ tree: makeTree(children) });
+  let fetchCalls = 0;
+  await loadBackground(fake, {
+    fetch: async (url) => {
+      fetchCalls++;
+      return mockResponse(200, url);
+    },
+    online: true,
+  });
+
+  await fake.__dispatchMessage({ action: 'startScan' });
+  await waitFor(async () => {
+    const p = await fake.__dispatchMessage({ action: 'getScanProgress' });
+    return p.checked === 8 ? p : null;
+  }, 3000);
+
+  fake.__revokePermissions();
+  await fake.__triggerPermissionsRemoved();
+  const paused = await waitFor(async () => {
+    const p = await fake.__dispatchMessage({ action: 'getScanProgress' });
+    return p.paused ? p : null;
+  });
+  assert.equal(paused.pausedReason, 'permission');
+  assert.equal(paused.checked, 8);
+  assert.equal(paused.results.length, 8);
+  const beforeIds = paused.results.map((r) => r.bookmarkId).sort();
+
+  fake.__grantPermissions();
+  await fake.__triggerPermissionsAdded();
+  const done = await waitFor(async () => {
+    const p = await fake.__dispatchMessage({ action: 'getScanProgress' });
+    return p.completed ? p : null;
+  }, 3000);
+  assert.equal(done.checked, 9);
+  assert.equal(done.results.length, 9);
+  assert.equal(fetchCalls, 9, 'the scan must continue, not start over');
+  assert.deepEqual(
+    done.results.map((r) => r.bookmarkId).filter((id) => beforeIds.includes(id)).sort(),
+    beforeIds
+  );
+  assert.equal(fake.__storageObject().scrubPendingScanRequest, undefined);
+});
+
 test('removing permission during a scan pauses it, keeps results, and never marks links dead', async () => {
   const children = [];
   for (let i = 0; i < 9; i++) {

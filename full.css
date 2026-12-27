@@ -236,6 +236,17 @@ h1 {
   transition: width .3s ease;
 }
 
+.progress-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+
 .progress-label {
   font-size: 14px;
   color: var(--text-secondary);
@@ -245,6 +256,10 @@ h1 {
   max-width: 100%;
   text-align: right;
   overflow-wrap: anywhere;
+}
+
+.progress-status .btn {
+  flex-shrink: 0;
 }
 
 /* ============================================================

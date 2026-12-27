@@ -84,10 +84,10 @@
 - [x] Tests: `old-version scan results are discarded on startup while undo history is kept`, `old-version scan state is discarded without touching undo history`, `current-version scan results are kept on startup`, `SCAN_SCHEMA_VERSION is a positive integer used to version stored results`.
 
 ### 9. Interface
-- [x] Popup body is 800x600 with `max-width: 100vw`, `max-height: 100vh` and `overflow-x: hidden`, fitting Chrome's popup limit without horizontal scrolling.
+- [x] Popup body is fixed at 800x600 with `overflow-x: hidden` and no viewport or percentage sizing on `html`/`body`, so Chrome opens it at the intended size.
 - [x] Toast is raised to `bottom: 88px` in both popup and full-page styles so it no longer covers the bottom action buttons.
 - [x] Removed the "Seleccionar errores" and "Seleccionar redirecciones" quick buttons and their event bindings from both pages.
-- [x] Tests: `popup fits Chrome 800x600 limit without horizontal scrolling`, `toast does not cover the bottom action buttons`, `quick select buttons for errors and redirects are removed`.
+- [x] Tests: `popup has a fixed 800x600 body and no viewport or percentage sizing on html/body`, `toast does not cover the bottom action buttons`, `quick select buttons for errors and redirects are removed`.
 
 ### 10. Delete or undo during a scan corrupts results
 - [x] Background rejects deletions and undos with a clear Spanish error while a scan is running or paused.
@@ -155,4 +155,19 @@
   - Verified the working tree is clean before pushing.
   - Scanned tracked files and the entire git history for tokens, private keys, API key assignments, local paths, machine names, local addresses and email addresses: no secrets or local paths found; the only matches were the commit author metadata already present on the remote and the docs test's own regex.
   - Pushed `main` to `origin` without tags or releases; the repository stays private.
+
+## Bug fixes after second real Chrome test
+
+### 1. Popup opens too narrow
+- [x] Removed `max-width: 100vw` and `max-height: 100vh` from the popup `body`; it keeps the fixed 800x600 size so Chrome sizes the toolbar popup from its content instead of shrinking it.
+- [x] Tests: `popup has a fixed 800x600 body and no viewport or percentage sizing on html/body`.
+
+### 2. Resume a permission-paused scan
+- [x] Both `popup.html` and `full.html` show an "Allow and continue" / "Permitir y continuar" button next to the paused message when the pause reason is `permission`, including when the page opens with the scan already paused.
+- [x] The button calls `chrome.permissions.request` directly inside the click handler before any await; accepting resumes the same scan from its saved position without restarting or dropping results, and refusing keeps it paused with the button visible.
+- [x] Tests: `both pages offer Allow and continue while paused for permission`.
+
+### 3. Refusing permission leaves no pending scan flag
+- [x] Every refusal path in both permission flows sends `clearPendingScanRequest`; the background serializes it with pending-request storage and removes `scrubPendingScanRequest`.
+- [x] Tests: `refusing permission clears the pending scan flag so no scan starts later`, `popup clears the pending scan flag on every refusal path`.
 

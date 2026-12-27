@@ -1331,8 +1331,22 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     case 'requestScanPermission': {
       (async () => {
         try {
-          const pending = await storePendingScanRequest(message.bookmarkIds);
+          const pending = await handlePermissionChange(() => storePendingScanRequest(message.bookmarkIds));
           sendResponse({ success: true, expiresAt: pending.expiresAt });
+        } catch (err) {
+          sendResponse({ success: false, error: err.message });
+        }
+      })();
+      return true;
+    }
+
+    case 'clearPendingScanRequest': {
+      (async () => {
+        try {
+          await handlePermissionChange(async () => {
+            await chrome.storage.local.remove(PENDING_SCAN_KEY);
+          });
+          sendResponse({ success: true });
         } catch (err) {
           sendResponse({ success: false, error: err.message });
         }

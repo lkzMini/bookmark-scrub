@@ -151,6 +151,9 @@
   "allowAndScan": {
     "message": "Permitir y escanear"
   },
+  "allowAndContinue": {
+    "message": "Permitir y continuar"
+  },
   "notNow": {
     "message": "Ahora no"
   },

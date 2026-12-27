@@ -38,16 +38,36 @@ test('undo refreshes results, duplicates, counters and clears selections', async
   assert.match(source, /selectedIds = new Set\(\)/);
 });
 
-test('popup fits Chrome 800x600 limit without horizontal scrolling', async () => {
-  const css = await readFile(new URL('../popup.css', import.meta.url), 'utf8');
-  const bodyRule = css.match(/body\s*\{([^}]*)\}/);
-  assert.ok(bodyRule);
-  const width = bodyRule[1].match(/width:\s*(\d+)px/);
-  const height = bodyRule[1].match(/height:\s*(\d+)px/);
-  assert.ok(width && Number(width[1]) <= 800);
-  assert.ok(height && Number(height[1]) <= 600);
-  assert.match(bodyRule[1], /max-width:\s*100vw/);
+test('popup has a fixed 800x600 body and no viewport or percentage sizing on html/body', async () => {
+  const css = (await readFile(new URL('../popup.css', import.meta.url), 'utf8'))
+    .replace(/\/\*[\s\S]*?\*\//g, '');
+  const bodyRule = css.match(/(?:^|\n)body\s*\{([^}]*)\}/);
+  assert.ok(bodyRule, 'body rule is missing');
+  assert.match(bodyRule[1], /(?:^|;)\s*width:\s*800px\s*;/);
+  assert.match(bodyRule[1], /(?:^|;)\s*height:\s*600px\s*;/);
+  assert.doesNotMatch(bodyRule[1], /max-width|max-height/);
   assert.match(bodyRule[1], /overflow-x:\s*hidden/);
+
+  // Chrome sizes the toolbar popup from its content, so html/body must not
+  // depend on viewport units or percentages.
+  const topLevelRules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)];
+  for (const [, selector, declarations] of topLevelRules) {
+    const selectors = selector.split(',').map((part) => part.trim());
+    if (!selectors.includes('html') && !selectors.includes('body')) continue;
+    const sizeDeclarations = [...declarations.matchAll(
+      /(?:^|;)\s*((?:min-|max-)?(?:width|height)|inline-size|block-size)\s*:\s*([^;]+)/g
+    )];
+    for (const [, property, value] of sizeDeclarations) {
+      assert.doesNotMatch(value, /\d(?:vw|vh|vmin|vmax|dvw|dvh|svh|lvh)\b|%|vw|vh/i,
+        `${selector.trim()} ${property} must not use viewport units or percentages: ${value}`);
+    }
+  }
+  for (const [, selector, declarations] of topLevelRules) {
+    const selectors = selector.split(',').map((part) => part.trim());
+    if (!selectors.includes('html') && !selectors.includes('body')) continue;
+    assert.doesNotMatch(declarations, /\b\d+(?:\.\d+)?(?:vw|vh|vmin|vmax|dvw|dvh|svh|lvh)\b/);
+    assert.doesNotMatch(declarations, /:\s*[^;]*%/);
+  }
 });
 
 test('toast does not cover the bottom action buttons', async () => {

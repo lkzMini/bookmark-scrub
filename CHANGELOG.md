@@ -18,6 +18,11 @@ All notable changes to Bookmark Scrub are documented in this file.
 - Responsive text wrapping so labels, buttons, titles, URLs and statuses are not clipped at the popup size or in the full-page view.
 - Automated test suite using the Node.js built-in test runner and a fake Chrome API, plus a packaging script and GitHub Actions workflow.
 
+### Fixed
+
+- Toolbar popup keeps its fixed 800×600 size instead of shrinking to a narrow window.
+- A scan paused because website access was removed now offers an “Allow and continue” button in both pages to resume the same scan from its saved position, and refusing permission can never leave a pending scan that starts later.
+
 ### Privacy and security
 
 - Scan and undo data are stored only in `chrome.storage.local`.

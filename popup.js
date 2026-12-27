@@ -63,6 +63,7 @@ const dom = {
   progressContainer: $('#progress-container'),
   progressFill: $('#progressFill'),
   progressLabel: $('#progressLabel'),
+  btnAllowContinue: $('#btnAllowContinue'),
   emptyState: $('#empty-state'),
   loadingState: $('#loading-state'),
   actionBar: $('#action-bar'),
@@ -123,6 +124,13 @@ function updateScanActionLock() {
   }
   if (dom.btnCleanDupes) dom.btnCleanDupes.disabled = locked;
   dom.btnClean.disabled = locked || state.selectedIds.size === 0;
+  updatePausedPermissionUI();
+}
+
+function updatePausedPermissionUI() {
+  if (!dom.btnAllowContinue) return;
+  const show = state.scanPaused && state.scanPausedReason === 'permission' && !state.scanCompleted;
+  dom.btnAllowContinue.style.display = show ? 'inline-flex' : 'none';
 }
 
 async function init() {
@@ -272,6 +280,7 @@ function bindEvents() {
   dom.btnCancel.addEventListener('click', cancelScan);
   if (dom.btnAllowScan) dom.btnAllowScan.addEventListener('click', allowAndScan);
   if (dom.btnPermissionNotNow) dom.btnPermissionNotNow.addEventListener('click', notNowPermission);
+  if (dom.btnAllowContinue) dom.btnAllowContinue.addEventListener('click', allowAndContinue);
 
   if (dom.btnExport) dom.btnExport.addEventListener('click', exportBackup);
   if (dom.btnUndo) dom.btnUndo.addEventListener('click', undoLastDeletion);
@@ -495,6 +504,17 @@ async function requestScan() {
   await startScan();
 }
 
+function clearPendingScanRequest() {
+  try {
+    const response = chrome.runtime.sendMessage({ action: 'clearPendingScanRequest' });
+    if (response && typeof response.catch === 'function') {
+      response.catch(() => {});
+    }
+  } catch {
+    // Nothing else to clear if the background is unreachable.
+  }
+}
+
 function allowAndScan() {
   // chrome.permissions.request MUST run directly inside this click handler,
   // before any asynchronous step, or Chrome rejects it as missing a user gesture.
@@ -511,6 +531,7 @@ function allowAndScan() {
   try {
     request = chrome.permissions.request({ origins: SCAN_ORIGINS });
   } catch {
+    clearPendingScanRequest();
     hidePermissionPanel();
     showPermissionNote();
     return;
@@ -523,14 +544,49 @@ function allowAndScan() {
       startPollTimer();
       syncWithBackground();
     } else {
+      clearPendingScanRequest();
       hidePermissionPanel();
       showPermissionNote();
       if (dom.btnScan) dom.btnScan.focus();
     }
   }).catch(() => {
+    clearPendingScanRequest();
     hidePermissionPanel();
     showPermissionNote();
     if (dom.btnScan) dom.btnScan.focus();
+  });
+}
+
+function allowAndContinue() {
+  // chrome.permissions.request MUST run directly inside this click handler,
+  // before any asynchronous step, or Chrome rejects it as missing a user gesture.
+  let request;
+  try {
+    request = chrome.permissions.request({ origins: SCAN_ORIGINS });
+  } catch {
+    clearPendingScanRequest();
+    updatePausedPermissionUI();
+    if (dom.btnAllowContinue) dom.btnAllowContinue.focus();
+    return;
+  }
+  Promise.resolve(request).then((granted) => {
+    if (!granted) {
+      // Stay paused and keep the button visible so the user can try again.
+      clearPendingScanRequest();
+      updatePausedPermissionUI();
+      if (dom.btnAllowContinue) dom.btnAllowContinue.focus();
+      return;
+    }
+    // Resume the same scan from its saved position; the background also
+    // resumes on permission.onAdded.
+    startPollTimer();
+    chrome.runtime.sendMessage({ action: 'resumeScan' })
+      .then(() => syncWithBackground())
+      .catch(() => syncWithBackground());
+  }).catch(() => {
+    clearPendingScanRequest();
+    updatePausedPermissionUI();
+    if (dom.btnAllowContinue) dom.btnAllowContinue.focus();
   });
 }
 
